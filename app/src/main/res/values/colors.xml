@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The window background, so a cold start paints the app's own page colour rather than a white
+      flash before Compose draws. Kept in step with BelayColors.bg by hand — these are the only two
+      places the palette exists outside Color.kt.
+    -->
+    <color name="belay_window_background">#FAF8F3</color>
+</resources>

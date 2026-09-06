@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Belay" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+      Only ever seen for the moment between the window opening and Compose's first frame. Its one
+      job is to be the right colour, so launching the app in dark mode doesn't flash white.
+    -->
+    <style name="Theme.Belay" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/belay_window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>
