@@ -4,6 +4,8 @@ import com.codigitech.belay.data.local.entity.PairingEntity
 import com.codigitech.belay.data.local.entity.UserEntity
 import com.codigitech.belay.data.repository.AuthRepository
 import com.codigitech.belay.data.repository.AuthOutcome
+import com.codigitech.belay.data.local.entity.ChallengeEntity
+import com.codigitech.belay.data.repository.ChallengeRepository
 import com.codigitech.belay.data.repository.PairingRepository
 import com.codigitech.belay.data.repository.PairingResult
 import com.codigitech.belay.data.repository.UserRepository
@@ -18,6 +20,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+private class FakeOnboardingChallengeRepository(private val active: ChallengeEntity? = null) : ChallengeRepository {
+  override suspend fun createChallenge(
+    challengerUserId: String,
+    witnessUserId: String,
+    title: String,
+    habits: List<com.codigitech.belay.data.repository.HabitSpec>,
+    durationDays: Int,
+    graceDaysTotal: Int,
+  ) = error("not used")
+
+  override fun observeActiveForChallenger(userId: String): Flow<ChallengeEntity?> = MutableStateFlow(active)
+
+  override fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>> = MutableStateFlow(emptyList())
+
+  override fun observeChallenge(challengeId: String): Flow<ChallengeEntity?> = MutableStateFlow(null)
+
+  override suspend fun attachWitnessIfMissing(challengerUserId: String, witnessUserId: String) = Unit
+
+  override suspend fun syncRemoteUpdates(challengeId: String) = error("not used")
+}
+
 private class FakeAuthRepository(private val userId: String? = "user-1", private val email: String = "arun@example.com") :
   AuthRepository {
   override suspend fun signUp(email: String, password: String): AuthOutcome = AuthOutcome.Success("unused")
@@ -25,6 +48,8 @@ private class FakeAuthRepository(private val userId: String? = "user-1", private
   override suspend fun logIn(email: String, password: String): AuthOutcome = AuthOutcome.Success("unused")
 
   override fun currentUserId(): String? = userId
+
+  override fun observeCurrentUserId(): Flow<String?> = MutableStateFlow(userId)
 
   override fun currentUserEmail(): String? = email
 
@@ -78,13 +103,37 @@ private class FakePairingRepository(
 
 class OnboardingViewModelTest {
 
+  @Test
+  fun `a challenger who already has a running challenge is sent to it, not to the create screen`() = runTest {
+    // Once Room is hydrated from Firestore on login (TECH_STACK.md §5), a returning challenger
+    // reaches onboarding with a challenge already in hand. Routing them to "New challenge" would
+    // put the one destructive action in the app — saving, which abandons the running challenge —
+    // in front of someone who just wanted to get back to it.
+    val running = ChallengeEntity("c1", "user-1", "user-2", "Morning reset", 30, 1, 0, 0, 0L, "active")
+    val viewModel = viewModel(challengeRepository = FakeOnboardingChallengeRepository(active = running))
+
+    viewModel.pickRole(OnboardingRole.Challenger)
+
+    assertTrue(viewModel.uiState.value.hasActiveChallenge)
+  }
+
+  @Test
+  fun `a challenger with nothing running still goes to the create screen`() = runTest {
+    val viewModel = viewModel(challengeRepository = FakeOnboardingChallengeRepository(active = null))
+
+    viewModel.pickRole(OnboardingRole.Challenger)
+
+    assertFalse(viewModel.uiState.value.hasActiveChallenge)
+  }
+
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
   private fun viewModel(
     userRepository: UserRepository = FakeUserRepository(),
     pairingRepository: PairingRepository = FakePairingRepository(),
+    challengeRepository: ChallengeRepository = FakeOnboardingChallengeRepository(),
     authRepository: AuthRepository = FakeAuthRepository(),
-  ) = OnboardingViewModel(authRepository, userRepository, pairingRepository)
+  ) = OnboardingViewModel(authRepository, userRepository, pairingRepository, challengeRepository)
 
   @Test
   fun `on start, ensures a user profile exists using a display name derived from the email`() = runTest {

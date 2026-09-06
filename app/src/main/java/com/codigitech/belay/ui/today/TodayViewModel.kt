@@ -56,6 +56,11 @@ data class TodayUiState(
   val graceDaysLeft: Int = 0,
   val daysToGo: Int = 0,
   val witnessStatusText: String = "",
+  /** Which day of the challenge today is, 1-based and capped at the challenge's length. */
+  val dayNo: Int = 0,
+  val totalDays: Int = 0,
+  /** The witness's display name on its own — the header and the cheer card both need it. */
+  val witnessName: String? = null,
   val cheerMessage: String? = null,
   val nudgeMessage: String? = null,
   val challengeId: String? = null, // not rendered; needed by toggleHabit
@@ -185,6 +190,11 @@ constructor(
       graceDaysLeft = (challenge.graceDaysTotal - challenge.graceDaysUsed).coerceAtLeast(0),
       daysToGo = (challenge.durationDays - (today - challenge.startDate)).coerceAtLeast(0).toInt(),
       witnessStatusText = witnessStatusText(witness, daysAway, checked = checkedHabitIds.size, total = habitStates.size),
+      // 1-based: the start date itself is day 1. Capped at the duration so a challenge left open
+      // past its end reads "Day 21 of 21" rather than counting off into the distance (PRD §6.7).
+      dayNo = (today - challenge.startDate + 1).coerceIn(1L, challenge.durationDays.toLong()).toInt(),
+      totalDays = challenge.durationDays,
+      witnessName = witness?.displayName,
       hasWitness = witness != null,
       isWitnessAway = isWitnessAway(daysAway),
       isGraceExhausted = isGraceExhausted(challenge.graceDaysTotal, challenge.graceDaysUsed),

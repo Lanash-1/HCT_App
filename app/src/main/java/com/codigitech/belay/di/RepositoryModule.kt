@@ -17,7 +17,11 @@ import com.codigitech.belay.data.sync.WorkManagerCheckInSyncScheduler
 import com.codigitech.belay.data.repository.HabitRepository
 import com.codigitech.belay.data.repository.HabitRepositoryImpl
 import com.codigitech.belay.data.repository.InteractionRepository
+import com.codigitech.belay.data.remote.FirestoreInteractionRemoteDataSource
+import com.codigitech.belay.data.remote.InteractionRemoteDataSource
 import com.codigitech.belay.data.repository.InteractionRepositoryImpl
+import com.codigitech.belay.data.sync.RemoteMirror
+import com.codigitech.belay.data.sync.RemoteMirrorImpl
 import com.codigitech.belay.data.remote.ChallengeRemoteDataSource
 import com.codigitech.belay.data.remote.CheckInRemoteDataSource
 import com.codigitech.belay.data.remote.FirestoreChallengeRemoteDataSource
@@ -69,6 +73,10 @@ abstract class RepositoryModule {
   @Binds abstract fun bindChallengeRemoteDataSource(impl: FirestoreChallengeRemoteDataSource): ChallengeRemoteDataSource
 
   @Binds abstract fun bindInteractionRepository(impl: InteractionRepositoryImpl): InteractionRepository
+
+  @Binds abstract fun bindInteractionRemoteDataSource(impl: FirestoreInteractionRemoteDataSource): InteractionRemoteDataSource
+
+  @Binds abstract fun bindRemoteMirror(impl: RemoteMirrorImpl): RemoteMirror
 
   @Binds abstract fun bindHabitRepository(impl: HabitRepositoryImpl): HabitRepository
 

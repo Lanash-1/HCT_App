@@ -3,6 +3,7 @@ package com.codigitech.belay.ui.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.codigitech.belay.data.repository.AuthRepository
+import com.codigitech.belay.data.repository.ChallengeRepository
 import com.codigitech.belay.data.repository.PairingRepository
 import com.codigitech.belay.data.repository.PairingResult
 import com.codigitech.belay.data.repository.UserRepository
@@ -13,6 +14,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -30,6 +33,14 @@ data class OnboardingUiState(
   val pairingSuccess: Boolean = false,
   val pairingError: String? = null,
   val didContinue: Boolean = false,
+  /**
+   * Whether this user already has a challenge running.
+   *
+   * Since Room is hydrated from Firestore on login (TECH_STACK.md §5), a returning challenger
+   * arrives here with a challenge already in hand — and should be taken back to it rather than to
+   * the create screen, whose Save button abandons it (PRD §8).
+   */
+  val hasActiveChallenge: Boolean = false,
 )
 
 @HiltViewModel
@@ -39,6 +50,7 @@ constructor(
   private val authRepository: AuthRepository,
   private val userRepository: UserRepository,
   private val pairingRepository: PairingRepository,
+  private val challengeRepository: ChallengeRepository,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(OnboardingUiState())
@@ -49,6 +61,10 @@ constructor(
       viewModelScope.launch {
         userRepository.ensureProfile(userId, displayNameFromEmail(authRepository.currentUserEmail().orEmpty()))
       }
+      challengeRepository
+        .observeActiveForChallenger(userId)
+        .onEach { active -> _uiState.update { it.copy(hasActiveChallenge = active != null) } }
+        .launchIn(viewModelScope)
     }
   }
 

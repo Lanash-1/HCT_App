@@ -1,34 +1,22 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.codigitech.belay.ui.profile
 
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,12 +29,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.codigitech.belay.theme.BelayShape
+import com.codigitech.belay.theme.LocalBelayColors
+import com.codigitech.belay.theme.LocalBelayType
 import com.codigitech.belay.ui.common.BelayTimePickerDialog
+import com.codigitech.belay.ui.components.AnimatedEntrance
+import com.codigitech.belay.ui.components.BelayAvatar
+import com.codigitech.belay.ui.components.BelayCard
+import com.codigitech.belay.ui.components.BelayDivider
+import com.codigitech.belay.ui.components.BelaySegmentedControl
+import com.codigitech.belay.ui.components.BelaySettingsRow
+import com.codigitech.belay.ui.components.BelaySwitchRow
+import com.codigitech.belay.ui.components.BelayTextAction
+import com.codigitech.belay.ui.components.Footnote
+import com.codigitech.belay.ui.components.InlineError
+import com.codigitech.belay.ui.components.LoadingScreen
+import com.codigitech.belay.ui.components.ScreenPadding
+import com.codigitech.belay.ui.components.SectionLabel
+import com.codigitech.belay.ui.components.StatTile
+import com.codigitech.belay.ui.icons.BelayIcons
 import kotlinx.coroutines.launch
 
 @Composable
@@ -87,78 +95,154 @@ fun ProfileScreen(
   onDeleteAccount: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  if (uiState.isLoading) return
   var showReminderDialog by remember { mutableStateOf(false) }
   var showDeleteConfirm by remember { mutableStateOf(false) }
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val colors = LocalBelayColors.current
+  val type = LocalBelayType.current
 
-  Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-      Avatar(uiState.displayName, size = 68.dp)
-      Column {
-        Text(uiState.displayName, style = MaterialTheme.typography.headlineSmall)
-        Text(
-          ProfileCopy.pairCodeLine(uiState.pairCode, uiState.joinedLabel),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+  Column(
+    modifier =
+      modifier.fillMaxWidth().background(colors.bg).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),
+    verticalArrangement = Arrangement.spacedBy(22.dp),
+  ) {
+    Spacer(Modifier.height(8.dp))
+
+    if (uiState.isLoading) {
+      LoadingScreen(description = ProfileCopy.LOADING)
+      return@Column
+    }
+
+    AnimatedEntrance {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            heading()
+            contentDescription =
+              ProfileCopy.profileHeaderDescription(uiState.displayName, uiState.pairCode, uiState.joinedLabel)
+          },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        BelayAvatar(uiState.displayName, size = 68.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(uiState.displayName, style = type.displaySmall, color = colors.ink)
+          Text(
+            ProfileCopy.pairCodeLine(uiState.pairCode, uiState.joinedLabel),
+            style = type.bodySmall,
+            color = colors.ink2,
+          )
+        }
+      }
+    }
+
+    AnimatedEntrance(index = 1) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionLabel(ProfileCopy.MODE_LABEL)
+        BelaySegmentedControl(
+          options = listOf("challenger" to ProfileCopy.CHALLENGER_LABEL, "witness" to ProfileCopy.WITNESS_LABEL),
+          selected = uiState.mode,
+          onSelect = onSetMode,
+        )
+        BelayCard(color = colors.surface, shape = BelayShape.lg, contentPadding = PaddingValues(16.dp)) {
+          Text(
+            if (uiState.mode == "witness") ProfileCopy.WITNESS_MODE_EXPLAINER else ProfileCopy.CHALLENGER_MODE_EXPLAINER,
+            style = type.bodySmall,
+            color = colors.ink1,
+          )
+        }
+      }
+    }
+
+    AnimatedEntrance(index = 2) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionLabel(ProfileCopy.APPEARANCE_LABEL)
+        BelaySegmentedControl(
+          options =
+            listOf(
+              "system" to ProfileCopy.SYSTEM_LABEL,
+              "light" to ProfileCopy.LIGHT_LABEL,
+              "dark" to ProfileCopy.DARK_LABEL,
+            ),
+          selected = uiState.themePref,
+          onSelect = onSetThemePref,
         )
       }
     }
 
-    SectionLabel(ProfileCopy.MODE_LABEL)
-    ModeSegment(mode = uiState.mode, onSetMode = onSetMode)
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-      Text(
-        if (uiState.mode == "witness") ProfileCopy.WITNESS_MODE_EXPLAINER else ProfileCopy.CHALLENGER_MODE_EXPLAINER,
-        modifier = Modifier.padding(16.dp),
-        style = MaterialTheme.typography.bodySmall,
-      )
-    }
-
-    SectionLabel(ProfileCopy.APPEARANCE_LABEL)
-    ThemeSegment(themePref = uiState.themePref, onSetThemePref = onSetThemePref)
-
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      StatCard(uiState.habitCount.toString(), ProfileCopy.HABITS_STAT_LABEL, Modifier.weight(1f))
-      StatCard(uiState.bestStreak.toString(), ProfileCopy.BEST_STREAK_STAT_LABEL, Modifier.weight(1f))
-      StatCard(uiState.peopleWatchedCount.toString(), ProfileCopy.PEOPLE_WATCHED_STAT_LABEL, Modifier.weight(1f))
-    }
-
-    SectionLabel(ProfileCopy.PEOPLE_LABEL)
-    Column {
-      uiState.witnessRow?.let { PersonRow(it, onClick = {}) }
-      uiState.watchingRows.forEach { row -> PersonRow(row, onClick = { row.challengeId?.let(onOpenPerson) }) }
-    }
-
-    SectionLabel(ProfileCopy.SETTINGS_LABEL)
-    Column {
-      SettingsRow(
-        ProfileCopy.DAILY_REMINDER_LABEL,
-        uiState.dailyReminderTime ?: ProfileCopy.NO_REMINDER_SET,
-        onClick = { showReminderDialog = true },
-      )
-      SettingsRowSwitch(uiState.nudgeToggleLabel, uiState.nudgeAllowed, onSetNudgeAllowed)
-      SettingsRow(ProfileCopy.GRACE_DAYS_LEFT_LABEL, uiState.graceDaysLeft?.toString() ?: ProfileCopy.NO_ACTIVE_CHALLENGE, onClick = null)
-    }
-
-    SectionLabel(ProfileCopy.ACCOUNT_LABEL)
-    Column {
-      TextButton(onClick = { coroutineScope.launch { shareExport(context, onExportData()) } }) { Text(ProfileCopy.EXPORT_DATA_LABEL) }
-      TextButton(onClick = { showDeleteConfirm = true }) {
-        Text(ProfileCopy.DELETE_ACCOUNT_LABEL, color = MaterialTheme.colorScheme.error)
+    AnimatedEntrance(index = 3) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatTile(uiState.habitCount.toString(), ProfileCopy.HABITS_STAT_LABEL, Modifier.weight(1f))
+        StatTile(uiState.bestStreak.toString(), ProfileCopy.BEST_STREAK_STAT_LABEL, Modifier.weight(1f))
+        StatTile(uiState.peopleWatchedCount.toString(), ProfileCopy.PEOPLE_WATCHED_STAT_LABEL, Modifier.weight(1f))
       }
-      if (uiState.isDeletingAccount) CircularProgressIndicator(modifier = Modifier.size(20.dp))
-      uiState.deleteErrorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 
-    Text(
-      ProfileCopy.SWITCH_NOTE,
-      modifier = Modifier.fillMaxWidth(),
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-    )
+    AnimatedEntrance(index = 4) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(ProfileCopy.PEOPLE_LABEL)
+        Column {
+          uiState.witnessRow?.let { PersonRow(it, onClick = null) }
+          uiState.watchingRows.forEach { row ->
+            PersonRow(row, onClick = row.challengeId?.let { id -> { onOpenPerson(id) } })
+          }
+        }
+      }
+    }
+
+    AnimatedEntrance(index = 5) {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel(ProfileCopy.SETTINGS_LABEL)
+        BelaySettingsRow(
+          label = ProfileCopy.DAILY_REMINDER_LABEL,
+          value = uiState.dailyReminderTime ?: ProfileCopy.NO_REMINDER_SET,
+          onClick = { showReminderDialog = true },
+          onClickLabel = ProfileCopy.SET_REMINDER_ACTION,
+        )
+        BelayDivider()
+        BelaySwitchRow(
+          label = uiState.nudgeToggleLabel,
+          checked = uiState.nudgeAllowed,
+          onCheckedChange = onSetNudgeAllowed,
+          onDescription = ProfileCopy.nudgeAllowedState(uiState.witnessRow?.title.orEmpty(), allowed = true),
+          offDescription = ProfileCopy.nudgeAllowedState(uiState.witnessRow?.title.orEmpty(), allowed = false),
+        )
+        BelayDivider()
+        BelaySettingsRow(
+          label = ProfileCopy.GRACE_DAYS_LEFT_LABEL,
+          value = uiState.graceDaysLeft?.toString() ?: ProfileCopy.NO_ACTIVE_CHALLENGE,
+        )
+        BelayDivider()
+      }
+    }
+
+    AnimatedEntrance(index = 6) {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SectionLabel(ProfileCopy.ACCOUNT_LABEL)
+        BelayTextAction(
+          text = ProfileCopy.EXPORT_DATA_LABEL,
+          onClick = { coroutineScope.launch { shareExport(context, onExportData()) } },
+        )
+        BelayTextAction(
+          text = ProfileCopy.DELETE_ACCOUNT_LABEL,
+          onClick = { showDeleteConfirm = true },
+          danger = true,
+        )
+        if (uiState.isDeletingAccount) {
+          Row(
+            modifier = Modifier.padding(start = 12.dp).semantics { contentDescription = ProfileCopy.DELETING },
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.brandInk, strokeWidth = 2.dp)
+          }
+        }
+        InlineError(message = uiState.deleteErrorMessage)
+      }
+    }
+
+    Footnote(ProfileCopy.SWITCH_NOTE)
+    Spacer(Modifier.height(24.dp))
   }
 
   if (showReminderDialog) {
@@ -184,7 +268,7 @@ fun ProfileScreen(
             onDeleteAccount()
           }
         ) {
-          Text(ProfileCopy.DELETE_CONFIRM_ACTION, color = MaterialTheme.colorScheme.error)
+          Text(ProfileCopy.DELETE_CONFIRM_ACTION, color = colors.danger)
         }
       },
       dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(ProfileCopy.DELETE_CANCEL) } },
@@ -201,121 +285,42 @@ private fun shareExport(context: Context, json: String) {
   context.startActivity(Intent.createChooser(intent, ProfileCopy.EXPORT_DATA_LABEL))
 }
 
+/**
+ * A person in the People list.
+ *
+ * A row with somewhere to go is a button carrying a description and an action label; a row without
+ * (the witness, who has no detail screen) is plain text and isn't focusable as a control, so it
+ * can't look tappable when there's nothing to tap.
+ */
 @Composable
-private fun Avatar(name: String, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-  Box(
-    modifier = modifier.size(size).background(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(name.firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-  }
-}
+private fun PersonRow(row: ProfilePersonRowUiState, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
+  val colors = LocalBelayColors.current
+  val type = LocalBelayType.current
 
-@Composable
-private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-  Text(
-    text.uppercase(),
-    modifier = modifier,
-    style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-  )
-}
-
-@Composable
-private fun ModeSegment(mode: String, onSetMode: (String) -> Unit, modifier: Modifier = Modifier) {
-  SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-    SegmentedButton(
-      selected = mode == "challenger",
-      onClick = { onSetMode("challenger") },
-      shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-    ) {
-      Text(ProfileCopy.CHALLENGER_LABEL)
-    }
-    SegmentedButton(
-      selected = mode == "witness",
-      onClick = { onSetMode("witness") },
-      shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-    ) {
-      Text(ProfileCopy.WITNESS_LABEL)
-    }
-  }
-}
-
-@Composable
-private fun ThemeSegment(themePref: String, onSetThemePref: (String) -> Unit, modifier: Modifier = Modifier) {
-  val options = listOf("system" to ProfileCopy.SYSTEM_LABEL, "light" to ProfileCopy.LIGHT_LABEL, "dark" to ProfileCopy.DARK_LABEL)
-  SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
-    options.forEachIndexed { index, (value, label) ->
-      SegmentedButton(
-        selected = themePref == value,
-        onClick = { onSetThemePref(value) },
-        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-      ) {
-        Text(label)
-      }
-    }
-  }
-}
-
-@Composable
-private fun StatCard(value: String, label: String, modifier: Modifier = Modifier) {
-  Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-    Column(modifier = Modifier.padding(14.dp)) {
-      Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-      Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-  }
-}
-
-@Composable
-private fun PersonRow(row: ProfilePersonRowUiState, onClick: () -> Unit, modifier: Modifier = Modifier) {
   Column(modifier = modifier.fillMaxWidth()) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Avatar(row.title, size = 40.dp)
-      Column(modifier = Modifier.weight(1f)) {
-        Text(row.title, style = MaterialTheme.typography.titleSmall)
-        Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      if (row.challengeId != null) {
-        TextButton(onClick = onClick) { Text("›") }
-      }
-    }
-    HorizontalDivider()
-  }
-}
-
-@Composable
-private fun SettingsRow(label: String, value: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
-  Column(modifier = modifier.fillMaxWidth()) {
-    Row(
+    BelayCard(
       modifier =
-        Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 14.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+        Modifier.semantics(mergeDescendants = true) {
+          contentDescription = ProfileCopy.personRowDescription(row.title, row.subtitle)
+          isTraversalGroup = true
+        },
+      color = colors.bg,
+      shape = BelayShape.sm,
+      contentPadding = PaddingValues(vertical = 12.dp, horizontal = 2.dp),
+      onClick = onClick,
+      onClickLabel = onClick?.let { ProfileCopy.openPersonAction(row.title) },
     ) {
-      Text(label, style = MaterialTheme.typography.bodyLarge)
-      Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        BelayAvatar(name = row.title, size = 40.dp, accented = row.challengeId == null)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(row.title, style = type.bodyLarge, color = colors.ink)
+          Text(row.subtitle, style = type.bodySmall, color = colors.ink2)
+        }
+        if (onClick != null) {
+          Icon(BelayIcons.ChevronRight, contentDescription = null, tint = colors.dim, modifier = Modifier.size(18.dp))
+        }
+      }
     }
-    HorizontalDivider()
+    BelayDivider()
   }
 }
-
-@Composable
-private fun SettingsRowSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-  Column(modifier = modifier.fillMaxWidth()) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(label, style = MaterialTheme.typography.bodyLarge)
-      Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-    HorizontalDivider()
-  }
-}
-

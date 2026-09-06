@@ -35,6 +35,8 @@ private class FakeAuthRepositoryForToday(private val userId: String? = "user-1")
 
   override fun currentUserId(): String? = userId
 
+  override fun observeCurrentUserId(): Flow<String?> = MutableStateFlow(userId)
+
   override fun currentUserEmail(): String? = "arun@example.com"
 
   override suspend fun logOut() = Unit
@@ -212,6 +214,48 @@ class TodayViewModelTest {
     assertEquals(3, state.perfectDays)
     assertEquals(1, state.graceDaysLeft) // 2 total - 1 used
     assertEquals(18, state.daysToGo) // 21 duration - (day 5 - day 2)
+  }
+
+  @Test
+  fun `the header knows which day of the challenge this is`() = runTest {
+    // The design's header is "Day N of M", which needs the ordinal day rather than the days-to-go
+    // figure the summary strip already had. Day 1 is the start date itself, so a challenge that
+    // began on epoch day 2 and is being looked at on day 5 is on its fourth day.
+    val state = viewModel().uiState.value
+
+    assertEquals(4, state.dayNo)
+    assertEquals(21, state.totalDays)
+  }
+
+  @Test
+  fun `the first day of a challenge is day one, not day zero`() = runTest {
+    val startingToday = activeChallenge.copy(startDate = 5L)
+    val state = viewModel(challengeRepository = FakeChallengeRepositoryForToday(startingToday)).uiState.value
+
+    assertEquals(1, state.dayNo)
+  }
+
+  @Test
+  fun `a challenge that has run past its length stops counting up`() = runTest {
+    // PRD 6.7: a finished challenge shouldn't read "Day 40 of 21" in the header.
+    val finished = activeChallenge.copy(startDate = 5L - 40L)
+    val state = viewModel(challengeRepository = FakeChallengeRepositoryForToday(finished)).uiState.value
+
+    assertEquals(21, state.dayNo)
+  }
+
+  @Test
+  fun `the witness's name is exposed on its own, not only inside the status sentence`() = runTest {
+    // The header greets the witness by name and the cheer card is attributed to them, so the name
+    // has to be available as a value rather than parsed back out of "Priya is watching - waiting".
+    assertEquals("Priya", viewModel().uiState.value.witnessName)
+  }
+
+  @Test
+  fun `a challenge with no witness has no witness name to show`() = runTest {
+    val vm = viewModel(userRepository = FakeUserRepositoryForToday(emptyMap()))
+
+    assertNull(vm.uiState.value.witnessName)
   }
 
   @Test

@@ -1,17 +1,18 @@
 package com.codigitech.belay.ui.auth
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,12 +21,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.codigitech.belay.theme.LocalBelayColors
+import com.codigitech.belay.theme.LocalBelayType
+import com.codigitech.belay.ui.components.AnimatedEntrance
+import com.codigitech.belay.ui.components.BelayButton
+import com.codigitech.belay.ui.components.BelayPasswordField
+import com.codigitech.belay.ui.components.BelaySegmentedControl
+import com.codigitech.belay.ui.components.BelayTextField
+import com.codigitech.belay.ui.components.InlineError
+import com.codigitech.belay.ui.components.ScreenPadding
+import com.codigitech.belay.ui.icons.BelayMarkTile
 
 @Composable
 fun AuthRoute(onAuthenticated: () -> Unit, modifier: Modifier = Modifier, viewModel: AuthViewModel = hiltViewModel()) {
@@ -41,7 +53,7 @@ fun AuthRoute(onAuthenticated: () -> Unit, modifier: Modifier = Modifier, viewMo
     mode = mode,
     onEmailChange = viewModel::onEmailChange,
     onPasswordChange = viewModel::onPasswordChange,
-    onModeToggle = { mode = if (mode == AuthMode.LogIn) AuthMode.SignUp else AuthMode.LogIn },
+    onModeChange = { mode = it },
     onSubmit = { viewModel.submit(mode) },
     modifier = modifier,
   )
@@ -53,56 +65,86 @@ fun AuthScreen(
   mode: AuthMode,
   onEmailChange: (String) -> Unit,
   onPasswordChange: (String) -> Unit,
-  onModeToggle: () -> Unit,
+  onModeChange: (AuthMode) -> Unit,
   onSubmit: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val colors = LocalBelayColors.current
+  val type = LocalBelayType.current
+
   Column(
-    modifier = modifier.fillMaxSize().padding(24.dp),
+    modifier =
+      modifier
+        .fillMaxSize()
+        .background(colors.bg)
+        .verticalScroll(rememberScrollState())
+        .imePadding()
+        .padding(horizontal = ScreenPadding, vertical = 24.dp),
     verticalArrangement = Arrangement.Center,
   ) {
-    Text(text = AuthCopy.TITLE, style = MaterialTheme.typography.headlineLarge)
-    Text(
-      text = AuthCopy.SUBTITLE,
-      style = MaterialTheme.typography.bodyMedium,
-      modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
-    )
-
-    OutlinedTextField(
-      value = uiState.email,
-      onValueChange = onEmailChange,
-      label = { Text(AuthCopy.EMAIL_LABEL) },
-      singleLine = true,
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-      modifier = Modifier.fillMaxWidth(),
-    )
-    OutlinedTextField(
-      value = uiState.password,
-      onValueChange = onPasswordChange,
-      label = { Text(AuthCopy.PASSWORD_LABEL) },
-      singleLine = true,
-      visualTransformation = PasswordVisualTransformation(),
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-      modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-    )
-
-    uiState.errorMessage?.let {
-      Text(text = it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-    }
-
-    Button(onClick = onSubmit, enabled = !uiState.isLoading, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-      if (uiState.isLoading) {
-        CircularProgressIndicator(modifier = Modifier.padding(2.dp), color = MaterialTheme.colorScheme.onPrimary)
-      } else {
-        Text(if (mode == AuthMode.SignUp) AuthCopy.SIGN_UP_SUBMIT else AuthCopy.LOG_IN_SUBMIT)
+    AnimatedEntrance {
+      Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        BelayMarkTile(size = 64.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = AuthCopy.TITLE,
+            // The screen's name, and the first thing a reader should land on (WCAG 2.4.2).
+            modifier = Modifier.semantics { heading() },
+            style = type.displayLarge,
+            color = colors.ink,
+          )
+          Text(text = AuthCopy.SUBTITLE, style = type.bodyMedium, color = colors.ink2)
+        }
       }
     }
 
-    TextButton(onClick = onModeToggle, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-      Text(
-        if (mode == AuthMode.SignUp) AuthCopy.SWITCH_TO_LOG_IN else AuthCopy.SWITCH_TO_SIGN_UP,
-        textAlign = TextAlign.Center,
+    Spacer(Modifier.height(32.dp))
+
+    AnimatedEntrance(index = 1) {
+      BelaySegmentedControl(
+        options = listOf(AuthMode.LogIn to AuthCopy.MODE_LOG_IN, AuthMode.SignUp to AuthCopy.MODE_SIGN_UP),
+        selected = mode,
+        onSelect = onModeChange,
       )
+    }
+
+    Spacer(Modifier.height(20.dp))
+
+    AnimatedEntrance(index = 2) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BelayTextField(
+          value = uiState.email,
+          onValueChange = onEmailChange,
+          label = AuthCopy.EMAIL_LABEL,
+          enabled = !uiState.isLoading,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+        )
+        BelayPasswordField(
+          value = uiState.password,
+          onValueChange = onPasswordChange,
+          label = AuthCopy.PASSWORD_LABEL,
+          showLabel = AuthCopy.SHOW_PASSWORD,
+          hideLabel = AuthCopy.HIDE_PASSWORD,
+          enabled = !uiState.isLoading,
+          // Stated up front when signing up, rather than left for the user to discover by
+          // failing validation (WCAG 3.3.2 Labels or Instructions).
+          supportingText = AuthCopy.PASSWORD_HELPER.takeIf { mode == AuthMode.SignUp },
+        )
+
+        // Assertive live region: the user has just pressed the button and is waiting to be told.
+        InlineError(message = uiState.errorMessage)
+
+        Spacer(Modifier.height(4.dp))
+
+        BelayButton(
+          text = if (mode == AuthMode.SignUp) AuthCopy.SIGN_UP_SUBMIT else AuthCopy.LOG_IN_SUBMIT,
+          onClick = onSubmit,
+          modifier = Modifier.fillMaxWidth(),
+          enabled = !uiState.isLoading,
+          loading = uiState.isLoading,
+          loadingDescription = AuthCopy.SUBMITTING,
+        )
+      }
     }
   }
 }

@@ -50,6 +50,20 @@ class ChallengeDaoTest {
   }
 
   @Test
+  fun observeActiveForChallenger_isDeterministic_whenTwoActiveChallengesShareAStartDate() = runTest {
+    // RemoteMirror can pull down more than one active challenge for the same challenger: the
+    // one-active-challenge rule is enforced when *this* device creates one, not by the server.
+    // With `LIMIT 1` and a tie on startDate, SQLite is free to return either row — and did, which
+    // made Today flip between two challenges as the mirror re-emitted.
+    dao().upsert(challenge("aaa", startDate = 7L))
+    dao().upsert(challenge("zzz", startDate = 7L))
+
+    val results = List(5) { dao().observeActiveForChallenger("user-1").first()?.challengeId }
+
+    assertEquals(listOf("zzz", "zzz", "zzz", "zzz", "zzz"), results)
+  }
+
+  @Test
   fun observeActiveForChallenger_returnsNull_whenNoneMatch() = runTest {
     dao().upsert(challenge("completed", status = "completed"))
 

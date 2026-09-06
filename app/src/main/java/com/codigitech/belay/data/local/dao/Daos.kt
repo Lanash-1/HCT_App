@@ -31,7 +31,18 @@ interface ChallengeDao {
 
   @Query("SELECT * FROM challenges WHERE challengeId = :challengeId") fun observe(challengeId: String): Flow<ChallengeEntity?>
 
-  @Query("SELECT * FROM challenges WHERE challengerUserId = :userId AND status = 'active' ORDER BY startDate DESC LIMIT 1")
+  /**
+   * The challenger's current challenge.
+   *
+   * `challengeId` is a tiebreaker, not decoration: [com.codigitech.belay.data.sync.RemoteMirror]
+   * can pull down more than one active challenge for a challenger (the one-at-a-time rule is
+   * enforced when this device creates one, not by the server), and with a tie on `startDate` a
+   * bare `LIMIT 1` lets SQLite return either row — which makes Today flip between them.
+   */
+  @Query(
+    "SELECT * FROM challenges WHERE challengerUserId = :userId AND status = 'active' " +
+      "ORDER BY startDate DESC, challengeId DESC LIMIT 1"
+  )
   fun observeActiveForChallenger(userId: String): Flow<ChallengeEntity?>
 
   @Query("SELECT * FROM challenges WHERE witnessUserId = :userId AND status = 'active'")

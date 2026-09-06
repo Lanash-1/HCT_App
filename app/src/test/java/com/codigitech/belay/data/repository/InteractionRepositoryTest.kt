@@ -1,9 +1,12 @@
 package com.codigitech.belay.data.repository
 
 import com.codigitech.belay.core.BelayClock
+import com.codigitech.belay.core.ErrorReporter
 import com.codigitech.belay.core.IdGenerator
 import com.codigitech.belay.data.local.dao.InteractionDao
 import com.codigitech.belay.data.local.entity.InteractionEntity
+import com.codigitech.belay.data.remote.InteractionRemoteDataSource
+import com.codigitech.belay.testutil.RecordingErrorReporter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -25,14 +28,87 @@ private class FakeInteractionDao : InteractionDao {
     stored.count { it.challengeId == challengeId && it.type == "nudge" && it.date == date }
 }
 
+private class RecordingInteractionRemote : InteractionRemoteDataSource {
+  val sent = mutableListOf<InteractionEntity>()
+
+  override suspend fun upsert(interaction: InteractionEntity) {
+    sent += interaction
+  }
+
+  override fun observeForChallenge(challengeId: String): Flow<List<InteractionEntity>> = MutableStateFlow(emptyList())
+}
+
+private class InteractionFirestoreUnavailable : Exception()
+
+private class UnreachableInteractionRemote : InteractionRemoteDataSource {
+  override suspend fun upsert(interaction: InteractionEntity): Unit = throw InteractionFirestoreUnavailable()
+
+  override fun observeForChallenge(challengeId: String): Flow<List<InteractionEntity>> = MutableStateFlow(emptyList())
+}
+
 class InteractionRepositoryTest {
 
   private val fixedClock = BelayClock { 86_400_000L } // epoch day 1
   private var nextId = 0
   private val sequentialIds = IdGenerator { "interaction-${nextId++}" }
 
-  private fun repository(dao: InteractionDao = FakeInteractionDao()) =
-    InteractionRepositoryImpl(interactionDao = dao, clock = fixedClock, idGenerator = sequentialIds)
+  private fun repository(
+    dao: InteractionDao = FakeInteractionDao(),
+    remote: InteractionRemoteDataSource = RecordingInteractionRemote(),
+    errorReporter: ErrorReporter = RecordingErrorReporter(),
+  ) =
+    InteractionRepositoryImpl(
+      interactionDao = dao,
+      interactionRemoteDataSource = remote,
+      clock = fixedClock,
+      idGenerator = sequentialIds,
+      errorReporter = errorReporter,
+    )
+
+  @Test
+  fun `a cheer is pushed to Firestore, not just written locally`() = runTest {
+    // Cheers and nudges used to be written to Room and nowhere else, so a witness could type one
+    // and it would never leave their phone — the challenger's Today screen never showed it.
+    val remote = RecordingInteractionRemote()
+
+    repository(remote = remote).sendCheer("challenge-1", "bala", "Two down. The third one counts too.")
+
+    assertEquals(listOf("Two down. The third one counts too."), remote.sent.map { it.message })
+  }
+
+  @Test
+  fun `a nudge is pushed to Firestore too`() = runTest {
+    val remote = RecordingInteractionRemote()
+
+    repository(remote = remote).sendNudge("challenge-1", "bala", "Clock is ticking.")
+
+    assertEquals(listOf("nudge"), remote.sent.map { it.type })
+  }
+
+  @Test
+  fun `a rejected message is never pushed`() = runTest {
+    val remote = RecordingInteractionRemote()
+
+    repository(remote = remote).sendCheer("challenge-1", "bala", "   ")
+
+    assertTrue(remote.sent.isEmpty())
+  }
+
+  @Test
+  fun `an unreachable Firestore still records the cheer locally and reports the failure`() = runTest {
+    // Same local-first contract as every other write: a network hiccup must not lose what the
+    // witness typed, and must not silently vanish either (PRD §6.8).
+    val dao = FakeInteractionDao()
+    val errorReporter = RecordingErrorReporter()
+
+    val result =
+      repository(dao = dao, remote = UnreachableInteractionRemote(), errorReporter = errorReporter)
+        .sendCheer("challenge-1", "bala", "Nice one.")
+
+    assertTrue(result is CheerOrNudgeResult.Success)
+    assertEquals(1, dao.stored.size)
+    assertEquals(1, errorReporter.recorded.size)
+  }
 
   @Test
   fun `sending a cheer with a valid message persists it`() = runTest {

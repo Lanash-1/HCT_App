@@ -72,6 +72,10 @@ private class FakeChallengeRemoteDataSource(
   }
 
   override fun observe(challengeId: String): Flow<ChallengeEntity?> = remoteUpdates
+
+  override fun observeForChallenger(userId: String): Flow<List<ChallengeEntity>> = MutableStateFlow(emptyList())
+
+  override fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>> = MutableStateFlow(emptyList())
 }
 
 private class FakeHabitRemoteDataSource(

@@ -41,4 +41,18 @@ object WitnessDetailCopy {
   /** PRD §7 accessibility — same reason as WatchingCopy.habitStatusDescription. */
   fun habitStatusDescription(name: String, time: String, checkedToday: Boolean): String =
     if (checkedToday) "$name, checked off at $time" else "$name, not checked off yet"
+
+  const val LOADING = "Loading their day"
+  const val BACK_DESCRIPTION = "Back to the people you watch"
+  const val TODAY_LABEL = "Today"
+
+  /** PRD §7 — the progress bar is a strip and a percentage; spoken, it says what it measures. */
+  fun progressDescription(percent: Int): String = "$percent per cent of the challenge complete"
+
+  /** PRD §7 — the status card's headline plus its habit list, read as one block. */
+  fun statusCardDescription(headline: String, sub: String): String = "$headline $sub"
+
+  /** PRD §7 — one log row is a date, a summary and a score. */
+  fun logRowDescription(dayLabel: String, detail: String, score: String): String =
+    "$dayLabel. $detail. ${score.replace("/", " of ")}."
 }

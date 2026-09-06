@@ -6,6 +6,8 @@ import com.codigitech.belay.data.repository.AuthRepository
 import com.codigitech.belay.domain.auth.SignupValidationError
 import com.codigitech.belay.data.repository.PushTokenRepository
 import com.codigitech.belay.testutil.MainDispatcherRule
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +29,8 @@ private class FakeAuthRepository(
   override suspend fun logIn(email: String, password: String): AuthOutcome = logInResult
 
   override fun currentUserId(): String? = currentUserId
+
+  override fun observeCurrentUserId(): Flow<String?> = MutableStateFlow(currentUserId)
 
   override fun currentUserEmail(): String? = currentUserEmail
 

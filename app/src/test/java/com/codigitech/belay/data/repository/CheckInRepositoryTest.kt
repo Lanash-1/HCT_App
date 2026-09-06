@@ -44,6 +44,8 @@ private class FakeCheckInRemoteDataSource(private val unreachable: Boolean = fal
     if (unreachable) throw CheckInFirestoreUnavailableException()
     stored[checkIn.checkInId] = checkIn
   }
+
+  override fun observeForChallenge(challengeId: String): Flow<List<CheckInEntity>> = MutableStateFlow(emptyList())
 }
 
 /** Stands in for `FirebaseFirestoreException: Failed to get document because the client is offline.` */
@@ -56,6 +58,8 @@ private class CheckInFirestoreUnavailableException : Exception()
  */
 private class HangingCheckInRemoteDataSource : CheckInRemoteDataSource {
   override suspend fun upsert(checkIn: CheckInEntity): Unit = awaitCancellation()
+
+  override fun observeForChallenge(challengeId: String): Flow<List<CheckInEntity>> = MutableStateFlow(emptyList())
 }
 
 private class FakeCheckInSyncScheduler : CheckInSyncScheduler {

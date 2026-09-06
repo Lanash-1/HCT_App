@@ -28,6 +28,8 @@ private class FakeAuthRepository(private val userId: String? = "user-1") : AuthR
 
   override fun currentUserId(): String? = userId
 
+  override fun observeCurrentUserId(): Flow<String?> = MutableStateFlow(userId)
+
   override fun currentUserEmail(): String? = "arun@example.com"
 
   override suspend fun logOut() = Unit
@@ -68,7 +70,8 @@ private class FakeChallengeRepository(
     ChallengeCreationResult.Success(
       ChallengeEntity("challenge-1", "user-1", "user-2", "Morning reset", 21, 1, 0, 0, 0L, "active"),
       emptyList(),
-    )
+    ),
+  private val active: ChallengeEntity? = null,
 ) : ChallengeRepository {
   var lastCall: List<Any?>? = null
 
@@ -84,7 +87,7 @@ private class FakeChallengeRepository(
     return result
   }
 
-  override fun observeActiveForChallenger(userId: String): Flow<ChallengeEntity?> = MutableStateFlow(null)
+  override fun observeActiveForChallenger(userId: String): Flow<ChallengeEntity?> = MutableStateFlow(active)
 
   override fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>> = MutableStateFlow(emptyList())
 
@@ -106,6 +109,61 @@ class CreateChallengeViewModelTest {
     userRepository: UserRepository = FakeUserRepositoryForCreate(),
     challengeRepository: ChallengeRepository = FakeChallengeRepository(),
   ) = CreateChallengeViewModel(authRepository, pairingRepository, userRepository, challengeRepository)
+
+  @Test
+  fun `the created flag is one-shot, so re-entering the screen does not bounce straight back out`() = runTest {
+    // The Habits tab hosts this screen, and its ViewModel outlives a tab switch. Leaving
+    // didCreate set means the route's LaunchedEffect fires onDone() the instant the tab is
+    // composed again — the tab becomes permanently unreachable after the first save.
+    val viewModel = viewModel()
+    viewModel.onTitleChange("Morning reset")
+    viewModel.onHabitNameChange(0, "Run 3km")
+    viewModel.selectDuration(21)
+    viewModel.selectWitness("user-2")
+    viewModel.submit()
+    assertTrue(viewModel.uiState.value.didCreate)
+
+    viewModel.onCreateHandled()
+
+    assertFalse(viewModel.uiState.value.didCreate)
+  }
+
+  @Test
+  fun `consuming the created flag leaves the rest of the form alone`() = runTest {
+    val viewModel = viewModel()
+    viewModel.onTitleChange("Morning reset")
+    viewModel.onHabitNameChange(0, "Run 3km")
+    viewModel.selectDuration(21)
+    viewModel.selectWitness("user-2")
+    viewModel.submit()
+
+    viewModel.onCreateHandled()
+
+    assertEquals("Morning reset", viewModel.uiState.value.title)
+    assertEquals(21, viewModel.uiState.value.selectedDurationDays)
+  }
+
+  @Test
+  fun `saving over a running challenge is flagged, because creating one abandons it`() = runTest {
+    // ChallengeRepository.createChallenge supersedes any active challenge — a challenger has at
+    // most one (PRD §8). Reaching this screen from the Habits tab mid-challenge therefore means
+    // one careless Save costs the user every streak they have, so the screen has to be able to
+    // say so before it happens.
+    val running = ChallengeEntity("challenge-1", "user-1", "user-2", "Morning reset", 21, 1, 0, 0, 0L, "active")
+    val viewModel = viewModel(challengeRepository = FakeChallengeRepository(active = running))
+
+    val state = viewModel.uiState.value
+    assertTrue(state.replacesActiveChallenge)
+    assertEquals("Morning reset", state.activeChallengeTitle)
+  }
+
+  @Test
+  fun `a challenger with nothing running is not warned about replacing anything`() = runTest {
+    val viewModel = viewModel(challengeRepository = FakeChallengeRepository(active = null))
+
+    assertFalse(viewModel.uiState.value.replacesActiveChallenge)
+    assertNull(viewModel.uiState.value.activeChallengeTitle)
+  }
 
   @Test
   fun `on start, loads paired contacts as witness options with their display names`() = runTest {

@@ -6,15 +6,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.codigitech.belay.theme.BelayTheme
+import com.codigitech.belay.theme.LocalBelayColors
+import androidx.compose.foundation.background
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -37,9 +40,24 @@ class MainActivity : ComponentActivity() {
           "light" -> false
           else -> isSystemInDarkTheme()
         }
+
+      // The system bars draw over the app's own background, so their icons have to be told which
+      // way to go. Without this a dark-themed app gets dark status icons on a near-black bar and
+      // the clock and battery become unreadable — the same 1.4.11 problem as any other control.
+      DisposableEffect(darkTheme) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+          isAppearanceLightStatusBars = !darkTheme
+          isAppearanceLightNavigationBars = !darkTheme
+        }
+        onDispose {}
+      }
+
       BelayTheme(darkTheme = darkTheme) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-          MainNavigation(pairingLink = pendingPairingLink.value, onPairingLinkHandled = { pendingPairingLink.value = null })
+        Box(modifier = Modifier.fillMaxSize().background(LocalBelayColors.current.bg)) {
+          MainNavigation(
+            pairingLink = pendingPairingLink.value,
+            onPairingLinkHandled = { pendingPairingLink.value = null },
+          )
         }
       }
     }

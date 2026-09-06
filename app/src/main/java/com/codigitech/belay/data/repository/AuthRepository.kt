@@ -7,6 +7,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -32,6 +35,15 @@ interface AuthRepository {
   suspend fun logIn(email: String, password: String): AuthOutcome
 
   fun currentUserId(): String?
+
+  /**
+   * The signed-in user's id as it changes, starting with the current value.
+   *
+   * A one-shot [currentUserId] read is not enough for anything that has to start *because* someone
+   * signed in: on a cold start the session is set up before the login screen is even shown, so a
+   * snapshot taken then is always null and never revisited.
+   */
+  fun observeCurrentUserId(): Flow<String?>
 
   fun currentUserEmail(): String?
 
@@ -70,6 +82,14 @@ constructor(
   }
 
   override fun currentUserId(): String? = firebaseAuth.currentUser?.uid
+
+  override fun observeCurrentUserId(): Flow<String?> = callbackFlow {
+    val listener = FirebaseAuth.AuthStateListener { auth -> trySend(auth.currentUser?.uid) }
+    // addAuthStateListener fires immediately with the current state, so there's no separate
+    // initial emission to arrange.
+    firebaseAuth.addAuthStateListener(listener)
+    awaitClose { firebaseAuth.removeAuthStateListener(listener) }
+  }
 
   override fun currentUserEmail(): String? = firebaseAuth.currentUser?.email
 

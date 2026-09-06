@@ -13,6 +13,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,6 +30,15 @@ data class CreateChallengeUiState(
   val selectedWitnessId: String? = null,
   val graceDays: Int = 1,
   val isLoading: Boolean = false,
+  /**
+   * True when this challenger already has a challenge running.
+   *
+   * Saving here calls [ChallengeRepository.createChallenge], which abandons the existing challenge
+   * — a challenger has at most one (PRD §8). The screen is reachable mid-challenge from the Habits
+   * tab, so it has to be able to say what Save will cost before the user presses it.
+   */
+  val replacesActiveChallenge: Boolean = false,
+  val activeChallengeTitle: String? = null,
   val errorMessage: String? = null,
   val didCreate: Boolean = false,
 )
@@ -54,7 +65,24 @@ constructor(
           }
         _uiState.update { it.copy(witnessOptions = options) }
       }
+      challengeRepository
+        .observeActiveForChallenger(userId)
+        .onEach { active ->
+          _uiState.update { it.copy(replacesActiveChallenge = active != null, activeChallengeTitle = active?.title) }
+        }
+        .launchIn(viewModelScope)
     }
+  }
+
+  /**
+   * Consumes the one-shot [CreateChallengeUiState.didCreate] flag.
+   *
+   * The Habits tab hosts this screen and its ViewModel outlives a tab switch, so a flag left set
+   * makes the route navigate away the moment the tab is composed again — the tab is then
+   * unreachable for the rest of the session.
+   */
+  fun onCreateHandled() {
+    _uiState.update { it.copy(didCreate = false) }
   }
 
   fun onTitleChange(value: String) {
@@ -99,11 +127,11 @@ constructor(
   }
 
   fun incrementGraceDays() {
-    _uiState.update { it.copy(graceDays = (it.graceDays + 1).coerceAtMost(3)) }
+    _uiState.update { it.copy(graceDays = (it.graceDays + 1).coerceAtMost(MAX_GRACE_DAYS)) }
   }
 
   fun decrementGraceDays() {
-    _uiState.update { it.copy(graceDays = (it.graceDays - 1).coerceAtLeast(0)) }
+    _uiState.update { it.copy(graceDays = (it.graceDays - 1).coerceAtLeast(MIN_GRACE_DAYS)) }
   }
 
   fun submit() {
@@ -132,7 +160,7 @@ constructor(
             ChallengeCreationResult.TooFewHabits -> fail("Add at least one habit")
             ChallengeCreationResult.TooManyHabits -> fail("Up to 5 habits only")
             ChallengeCreationResult.InvalidDuration -> fail("Pick how long")
-            ChallengeCreationResult.InvalidGraceDays -> fail("Grace days must be 0-3")
+            ChallengeCreationResult.InvalidGraceDays -> fail("Grace days must be $MIN_GRACE_DAYS-$MAX_GRACE_DAYS")
           }
         }
     }
@@ -144,6 +172,11 @@ constructor(
 
   companion object {
     const val MAX_HABITS = 5
+
+    // Named so the stepper's buttons can disable at the bounds rather than accepting presses the
+    // ViewModel then silently clamps.
+    const val MIN_GRACE_DAYS = 0
+    const val MAX_GRACE_DAYS = 3
     val DURATIONS_DAYS = listOf(7, 21, 30, 66)
   }
 }

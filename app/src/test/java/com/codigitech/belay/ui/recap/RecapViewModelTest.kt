@@ -27,6 +27,8 @@ private class FakeAuthRepositoryForRecap(private val userId: String? = "user-1")
 
   override fun currentUserId(): String? = userId
 
+  override fun observeCurrentUserId(): Flow<String?> = MutableStateFlow(userId)
+
   override fun currentUserEmail(): String? = "arun@example.com"
 
   override suspend fun logOut() = Unit

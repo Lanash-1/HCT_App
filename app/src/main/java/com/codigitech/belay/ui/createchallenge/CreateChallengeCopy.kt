@@ -42,4 +42,41 @@ object CreateChallengeCopy {
 
   /** PRD §7 — the only label a screen reader gets for this icon-only button. */
   const val REMOVE_HABIT_DESCRIPTION = "Remove habit"
+
+  const val SCREEN_TITLE = "New challenge"
+
+  // PRD §8 — a challenger has one active challenge, so saving here ends the one that's running.
+  // Editing an existing challenge isn't in v1 (docs/ROADMAP.md), which makes this the one way to
+  // change your habits, and the one way to lose your streaks by accident.
+  const val REPLACE_WARNING_TITLE = "This starts a new challenge"
+  const val REPLACE_CONFIRM_ACTION = "Start the new one"
+  const val REPLACE_CANCEL = "Keep the current one"
+
+  fun replaceWarningDetail(activeTitle: String): String =
+    "Saving ends \"$activeTitle\" and starts over — habit streaks go back to zero. " +
+      "There's no way to edit a challenge in place yet."
+
+  fun replaceConfirmBody(activeTitle: String): String =
+    "\"$activeTitle\" will be marked finished and every habit streak in it resets to zero. This can't be undone."
+  const val BACK_DESCRIPTION = "Go back without saving"
+  const val SAVING = "Saving your challenge"
+  const val HABIT_NAME_LABEL = "Habit"
+  const val HABIT_DETAIL_LABEL = "Detail"
+
+  /** PRD §7 — a stepper's buttons say what they change, and its value is read back as a state. */
+  const val GRACE_DECREMENT = "One fewer grace day"
+  const val GRACE_INCREMENT = "One more grace day"
+
+  fun graceValueDescription(days: Int): String = "$days grace day${if (days == 1) "" else "s"} allowed"
+
+  /** PRD §7 — the habit's position is what tells a reader which of five cards they are in. */
+  fun habitPosition(index: Int, total: Int): String = "Habit ${index + 1} of $total"
+
+  fun removeHabitDescription(name: String, index: Int): String =
+    if (name.isBlank()) "Remove habit ${index + 1}" else "Remove $name"
+
+  /** PRD §7 — a witness option is one choice among several, spoken as one phrase. */
+  fun witnessDescription(displayName: String): String = "$displayName, as your witness"
+
+  fun reminderRowLabel(time: String?): String = if (time == null) SET_REMINDER else "Reminder at ${reminderLabel(time)}"
 }

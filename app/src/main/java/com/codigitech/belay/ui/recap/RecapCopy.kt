@@ -11,6 +11,11 @@ object RecapCopy {
   const val SAVE_FAILED = "Couldn't save the card."
   const val SHARE_FAILED = "Couldn't prepare the card to share."
   const val AUTO_SEND_NOTE_SUFFIX = " automatically every Sunday."
+  const val LOADING = "Loading your recap"
+
+  /** PRD §7 — the headline figure is drawn huge and split across two blocks; it reads as one line. */
+  fun headlineDescription(checkInsTotal: Int, checkInsPossible: Int, perfectDays: Int): String =
+    "$checkInsTotal of $checkInsPossible check-ins, $perfectDays perfect day${if (perfectDays == 1) "" else "s"}"
 
   fun checkInsLine(checkInsTotal: Int, checkInsPossible: Int, perfectDays: Int): String =
     "$checkInsTotal of $checkInsPossible check-ins · $perfectDays perfect day${if (perfectDays == 1) "" else "s"}"

@@ -18,6 +18,15 @@ interface ChallengeRemoteDataSource {
   suspend fun upsert(challenge: ChallengeEntity)
 
   fun observe(challengeId: String): Flow<ChallengeEntity?>
+
+  /**
+   * The signed-in user's own active challenges. Two equality filters, so Firestore serves this
+   * from single-field indexes — no composite index to deploy.
+   */
+  fun observeForChallenger(userId: String): Flow<List<ChallengeEntity>>
+
+  /** The active challenges this user is the witness on (PRD §5.6). */
+  fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>>
 }
 
 private const val COLLECTION = "challenges"
@@ -35,6 +44,24 @@ constructor(private val firestore: FirebaseFirestore) : ChallengeRemoteDataSourc
       firestore.collection(COLLECTION).document(challengeId).addSnapshotListener { snapshot, _ ->
         trySend(snapshot?.takeIf { it.exists() }?.toChallengeEntity())
       }
+    awaitClose { registration.remove() }
+  }
+
+  override fun observeForChallenger(userId: String): Flow<List<ChallengeEntity>> = observeActive("challenger_user_id", userId)
+
+  override fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>> = observeActive("witness_user_id", userId)
+
+  private fun observeActive(field: String, userId: String): Flow<List<ChallengeEntity>> = callbackFlow {
+    val registration =
+      firestore
+        .collection(COLLECTION)
+        .whereEqualTo(field, userId)
+        .whereEqualTo("status", "active")
+        .addSnapshotListener { snapshot, _ ->
+          // A listener error surfaces as a null snapshot; emit nothing rather than clearing what
+          // the mirror already wrote to Room, which is the user's last-known-good state.
+          snapshot?.let { trySend(it.documents.mapNotNull { doc -> doc.toChallengeEntity() }) }
+        }
     awaitClose { registration.remove() }
   }
 }

@@ -41,4 +41,24 @@ object ProfileCopy {
   fun watchingSubtitle(challengeTitle: String): String = "You're watching · $challengeTitle"
 
   fun nudgeToggleLabel(witnessName: String): String = "Let ${witnessName.ifBlank { "them" }} nudge me"
+
+  const val SCREEN_TITLE = "Profile"
+  const val LOADING = "Loading your profile"
+  const val DELETING = "Deleting your account"
+  const val SET_REMINDER_ACTION = "Change your daily reminder time"
+  const val INVITE_LABEL = "Invite someone"
+
+  /** PRD §7 — a switch needs its two states spoken, not just its label. */
+  fun nudgeAllowedState(witnessName: String, allowed: Boolean): String {
+    val who = witnessName.ifBlank { "your witness" }
+    return if (allowed) "On. $who can nudge you." else "Off. $who cannot nudge you."
+  }
+
+  /** PRD §7 — the header is an avatar, a name and a pair-code line; it reads as one item. */
+  fun profileHeaderDescription(displayName: String, pairCode: String, joinedLabel: String): String =
+    "$displayName. Pair code ${pairCode.uppercase().toCharArray().joinToString(", ")}. $joinedLabel."
+
+  fun personRowDescription(title: String, subtitle: String): String = "$title. $subtitle"
+
+  fun openPersonAction(title: String): String = "Open $title's day"
 }

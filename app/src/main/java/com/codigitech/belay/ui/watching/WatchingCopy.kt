@@ -22,4 +22,18 @@ object WatchingCopy {
     if (checkedToday) "$name, checked off at $time" else "$name, not checked off yet"
 
   fun countPillDescription(done: Int, total: Int): String = "$done of $total habits done"
+
+  const val LOADING = "Loading the people you watch"
+  const val WITNESS_MODE_EYEBROW = "Witness mode"
+
+  /** PRD §7 — the card is one item; this is what a reader hears before it lists the habits. */
+  fun personCardLabel(name: String, subtitle: String, done: Int, total: Int): String =
+    "$name. $subtitle. $done of $total habits done today."
+
+  /** PRD §7 — an icon-free action still benefits from saying whose day it acts on. */
+  fun cheerDescription(name: String): String = "Send $name a cheer"
+
+  fun nudgeDescription(name: String): String = "Send $name a nudge"
+
+  fun openDescription(name: String): String = "Open $name's day"
 }

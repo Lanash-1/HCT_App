@@ -36,6 +36,8 @@ private class FakeAuthRepositoryForWatching(private val userId: String? = "witne
 
   override fun currentUserId(): String? = userId
 
+  override fun observeCurrentUserId(): Flow<String?> = MutableStateFlow(userId)
+
   override fun currentUserEmail(): String? = "priya@example.com"
 
   override suspend fun logOut() = Unit

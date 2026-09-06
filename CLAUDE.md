@@ -10,6 +10,7 @@ Android habit-accountability app. Challenger commits to daily habits; a single w
 - [docs/ROADMAP.md](docs/ROADMAP.md) — explicitly out-of-scope-for-v1 items; don't build these unless asked
 - [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) — draft policy; keep in sync with DATA_MODEL.md if the data model changes
 - [docs/PLAY_DATA_SAFETY.md](docs/PLAY_DATA_SAFETY.md) — maps the privacy policy onto Play Console's Data Safety questionnaire; keep both in sync
+- [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) — the colour/type/shape/motion tokens, which of the prototype's values had to change to pass WCAG, and where each accessibility commitment is enforced
 - Design source of truth: [`app-logo-and-names/project/Habit Challenge.dc.html`](app-logo-and-names/project/Habit%20Challenge.dc.html) — pixel/interaction spec. Recreate the visual output in Compose; don't copy the prototype's HTML/JS structure.
 
 ## Stack summary
@@ -44,7 +45,9 @@ Don't write implementation code speculatively "ahead of" a test. Streak and grac
 
 - No speculative abstraction — build what the current screen/feature needs, not a generalized system for hypothetical future ones (matches the "single module for v1" call — same underlying reasoning).
 - Derived/scored fields (streaks, perfect-day counts, grace remaining) are computed server-side in Cloud Functions, never computed client-side and pushed up — keeps scoring single-sourced across devices. See [docs/DATA_MODEL.md](docs/DATA_MODEL.md#notes-for-implementation).
-- Centralize user-facing copy rather than inlining strings in Composables — v1 is English-only, but this keeps later localization tractable (see [docs/PRD.md §7](docs/PRD.md#7-non-functional-requirements)).
+- Centralize user-facing copy rather than inlining strings in Composables — v1 is English-only, but this keeps later localization tractable (see [docs/PRD.md §7](docs/PRD.md#7-non-functional-requirements)). This includes copy only a screen reader hears: content descriptions and state descriptions live in the same `*Copy` objects as the visible strings.
+- Screens compose from `ui/components/` and never reach for a raw colour, radius or animation duration — if the one you need doesn't exist, add a token in `theme/`, don't inline a value. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+- Accessibility is a build gate, not a pass at the end: palette contrast is asserted in `BelayContrastTest`, semantics and target sizes in the instrumented `ui/a11y` suite. A new colour or control is expected to arrive with its assertion.
 - A miss/incomplete day is only ever shown to the challenger and their one witness. Never write code that aggregates or surfaces this more broadly (no feeds, no cross-witness visibility) — this is a stated product/privacy principle, not just a UI choice.
 
 ## Commands
