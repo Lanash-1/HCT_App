@@ -9,6 +9,8 @@ import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.functions.functions
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -136,9 +138,23 @@ constructor(
     }
 
   private fun Exception.userMessage(fallback: String): String =
-    (this as? AuthRestException)?.errorDescription?.takeIf { it.isNotBlank() } ?: message?.takeIf { it.isNotBlank() } ?: fallback
+    (this as? AuthRestException)?.errorDescription?.takeIf { it.isNotBlank() } ?: authFailureMessage(this, fallback)
 
   private companion object {
     const val CONFIRMATION_REQUIRED = "Check your inbox to confirm your email, then log in."
   }
 }
+
+object AuthFailureMessages {
+  const val UNREACHABLE = "Couldn't reach Belay's server. Check your connection and try again."
+}
+
+/**
+ * Turns a transport failure into something a person can act on. A timeout or socket error is not
+ * an auth error, and Ktor's own message (URL, millisecond budget) is for logs, not a login form.
+ */
+internal fun authFailureMessage(failure: Throwable, fallback: String): String =
+  when (failure) {
+    is HttpRequestTimeoutException, is IOException -> AuthFailureMessages.UNREACHABLE
+    else -> failure.message?.takeIf { it.isNotBlank() } ?: fallback
+  }

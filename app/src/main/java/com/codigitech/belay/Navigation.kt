@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.codigitech.belay.ui.auth.AuthRoute
 import com.codigitech.belay.ui.components.backNavTransition
@@ -40,12 +43,32 @@ import com.codigitech.belay.ui.witnessdetail.WitnessDetailRoute
 @Composable
 fun MainNavigation(pairingLink: String? = null, onPairingLinkHandled: () -> Unit = {}) {
   val backStack = rememberNavBackStack(Auth)
+
+  // Signing out is a *session* event, so the fall-back to Auth lives here rather than on the screen
+  // that triggered it. Account deletion showed why: Profile's own `onSignedOut` never ran because
+  // the mode fell back to "challenger" the moment the session ended, which rebuilt the tab set and
+  // tore Profile down first — leaving the user on an empty tab shell. This also covers a session
+  // the server refuses to refresh.
+  val topSessionViewModel: AppSessionViewModel = hiltViewModel()
+  val topSessionState by topSessionViewModel.uiState.collectAsState()
+  LaunchedEffect(topSessionState.isLoading, topSessionState.isSignedIn) {
+    if (!topSessionState.isLoading && !topSessionState.isSignedIn && backStack.lastOrNull() != Auth) {
+      backStack.clear()
+      backStack.add(Auth)
+    }
+  }
   // Hoisted: NavDisplay's spec lambdas aren't composable, and the predictive-back spec needs the
   // same content transform as an ordinary pop.
   val pop = backNavTransition<androidx.navigation3.scene.Scene<androidx.navigation3.runtime.NavKey>>()
 
   NavDisplay(
     backStack = backStack,
+    // Navigation 3 does NOT scope ViewModels to entries unless told to — without the second
+    // decorator every `hiltViewModel()` below resolves to the Activity's store and survives its
+    // screen. Seen live: after deleting an account, the stale AuthViewModel still held the old user
+    // id and auto-advanced, and the stale OnboardingViewModel still had `didContinue` set, so the
+    // app bounced Auth → Onboarding → tabs in one frame and looked as if it had never signed out.
+    entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
     onBack = { backStack.removeLastOrNull() },
     transitionSpec = forwardNavTransition(),
     popTransitionSpec = pop,

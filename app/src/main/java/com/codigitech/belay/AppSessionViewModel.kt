@@ -17,7 +17,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-data class AppSessionUiState(val isLoading: Boolean = true, val themePref: String = "system", val mode: String = "challenger")
+data class AppSessionUiState(
+  val isLoading: Boolean = true,
+  val themePref: String = "system",
+  val mode: String = "challenger",
+  /** False once the session is known to be gone — sign-out, account deletion, or a refresh the server refused. */
+  val isSignedIn: Boolean = false,
+)
 
 /**
  * Cross-cutting session state (theme preference, challenger/witness mode) read at the top of the
@@ -69,9 +75,9 @@ constructor(
               userRepository.observeLocalUser(userId).collect { user ->
                 _uiState.value =
                   if (user == null) {
-                    AppSessionUiState(isLoading = false)
+                    AppSessionUiState(isLoading = false, isSignedIn = true)
                   } else {
-                    AppSessionUiState(isLoading = false, themePref = user.themePref, mode = user.defaultMode)
+                    AppSessionUiState(isLoading = false, themePref = user.themePref, mode = user.defaultMode, isSignedIn = true)
                   }
               }
             }

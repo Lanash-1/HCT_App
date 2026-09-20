@@ -93,7 +93,7 @@ class AppSessionViewModelTest {
   private val remoteMirror = RecordingRemoteMirror()
 
   @Test
-  fun `starts mirroring Firestore into Room for the signed-in user`() = runTest {
+  fun `starts mirroring the server into Room for the signed-in user`() = runTest {
     // Nothing else pulls remote state down: without this the witness screens stay empty and a
     // reinstalled challenger never gets their own challenge back (TECH_STACK.md §5).
     AppSessionViewModel(
@@ -156,6 +156,29 @@ class AppSessionViewModelTest {
     )
 
     assertTrue(remoteMirror.mirrored.isEmpty())
+  }
+
+  @Test
+  fun `isSignedIn follows the auth state, so the nav graph can fall back to Auth from anywhere`() = runTest {
+    // Seen live: deleting the account from Profile signed the user out server-side, but the Profile
+    // tab that would have navigated away was torn down first — the mode fell back to "challenger",
+    // which rebuilt the tab set — so the app sat on an empty tab shell. Navigation to Auth has to
+    // hang off the session itself, not off whichever screen happened to start the sign-out.
+    val auth = FakeAuthRepositoryForSession()
+    val vm =
+      AppSessionViewModel(
+        errorReporter,
+        pushTokenRepository,
+        auth,
+        FakeUserRepositoryForSession(MutableStateFlow(null)),
+        remoteMirror,
+      )
+    assertTrue(vm.uiState.value.isSignedIn)
+
+    auth.signedIn.value = null
+
+    assertFalse(vm.uiState.value.isSignedIn)
+    assertFalse(vm.uiState.value.isLoading)
   }
 
   @Test

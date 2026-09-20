@@ -20,6 +20,7 @@ import io.github.jan.supabase.realtime.Realtime
 import io.ktor.client.engine.okhttp.OkHttp
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.seconds
 import okhttp3.Interceptor
 import okhttp3.Response
 
@@ -51,6 +52,10 @@ abstract class BackendModule {
         supabaseKey = key.ifBlank { PLACEHOLDER_KEY },
       ) {
         httpEngine = OkHttp.create { addInterceptor(BackendHealthInterceptor(health)) }
+        // The free tier's auth service was measured answering the same login in 0.4 s one moment
+        // and 12 s the next; supabase-kt's 10 s default turned that jitter into failed logins.
+        // Check-ins keep their own, much tighter 3 s bound in CheckInRepositoryImpl.
+        requestTimeout = 30.seconds
         install(Auth)
         install(Postgrest)
         install(Realtime)

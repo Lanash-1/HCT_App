@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The Supabase stand-in for a Firestore snapshot listener (docs/TECH_STACK.md §4).
@@ -30,6 +31,10 @@ import kotlinx.coroutines.withContext
  * Firestore did that reconciliation inside its SDK; here it is these few lines.
  */
 class SupabaseLiveQuery @Inject constructor(private val supabase: SupabaseClient, private val errorReporter: ErrorReporter) {
+
+  private companion object {
+    const val CHANNEL_TEARDOWN_TIMEOUT_MILLIS = 1_500L
+  }
 
   fun <T> observe(table: String, filterColumn: String, filterValue: String, fetch: suspend () -> T): Flow<T> = channelFlow {
     val channel = supabase.channel("belay:$table:$filterColumn:$filterValue:${UUID.randomUUID()}")
@@ -66,7 +71,13 @@ class SupabaseLiveQuery @Inject constructor(private val supabase: SupabaseClient
     try {
       awaitCancellation()
     } finally {
-      withContext(NonCancellable) { runCatching { supabase.realtime.removeChannel(channel) } }
+      // Bounded, because this runs on the sign-out path: the session is already gone, Realtime has
+      // dropped the socket, and a leave that waits for the server's acknowledgement never gets one.
+      // Unbounded, it held AppSessionViewModel's collectLatest open, so "signed out" was never
+      // published and the app sat on an empty tab shell after deleting an account.
+      withContext(NonCancellable) {
+        withTimeoutOrNull(CHANNEL_TEARDOWN_TIMEOUT_MILLIS) { runCatching { supabase.realtime.removeChannel(channel) } }
+      }
     }
   }
 }
