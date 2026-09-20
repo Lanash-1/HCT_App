@@ -5,12 +5,14 @@ import com.codigitech.belay.data.local.dao.ChallengeDao
 import com.codigitech.belay.data.local.dao.CheckInDao
 import com.codigitech.belay.data.local.dao.HabitDao
 import com.codigitech.belay.data.local.dao.InteractionDao
+import com.codigitech.belay.data.local.dao.RecapDao
 import com.codigitech.belay.data.local.entity.ChallengeEntity
 import com.codigitech.belay.data.local.entity.CheckInEntity
 import com.codigitech.belay.data.remote.ChallengeRemoteDataSource
 import com.codigitech.belay.data.remote.CheckInRemoteDataSource
 import com.codigitech.belay.data.remote.HabitRemoteDataSource
 import com.codigitech.belay.data.remote.InteractionRemoteDataSource
+import com.codigitech.belay.data.remote.RecapRemoteDataSource
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,20 +24,19 @@ import kotlinx.coroutines.launch
 /**
  * The pull half of the sync model.
  *
- * TECH_STACK.md §5 says Room "mirrors the subset of Firestore data relevant to the signed-in user
- * (their own challenge + the challenges they witness)". Only the push half was ever built: every
- * screen read local Room and nothing wrote a *remote* challenge into it, so a correctly paired
- * witness sat permanently on "Not watching anyone yet", and a challenger who reinstalled lost a
- * challenge that was sitting in Firestore the whole time.
+ * TECH_STACK.md §5 says Room "mirrors the subset of backend data relevant to the signed-in user
+ * (their own challenge + the challenges they witness)". Only the push half was ever built at
+ * first: every screen read local Room and nothing wrote a *remote* challenge into it, so a
+ * correctly paired witness sat permanently on "Not watching anyone yet", and a challenger who
+ * reinstalled lost a challenge that was sitting on the server the whole time.
  *
- * Scoped to what the screens actually read — challenges, their habits, their check-ins and their
- * cheers/nudges. Recaps are written by a Cloud Function straight to a collection the recap screen
- * reads separately, so they aren't mirrored here.
+ * Scoped to what the screens actually read — challenges, their habits, their check-ins, their
+ * cheers/nudges, and the weekly recaps the `weekly-recap` Edge Function writes for them.
  */
 interface RemoteMirror {
   /**
-   * Keeps Room in step with Firestore for [userId] for as long as this is collected. Never
-   * returns — cancel the caller's scope to stop, which also removes every Firestore listener.
+   * Keeps Room in step with Supabase for [userId] for as long as this is collected. Never
+   * returns — cancel the caller's scope to stop, which also closes every Realtime subscription.
    */
   suspend fun mirrorForUser(userId: String)
 }
@@ -47,10 +48,12 @@ constructor(
   private val habitDao: HabitDao,
   private val checkInDao: CheckInDao,
   private val interactionDao: InteractionDao,
+  private val recapDao: RecapDao,
   private val challengeRemoteDataSource: ChallengeRemoteDataSource,
   private val habitRemoteDataSource: HabitRemoteDataSource,
   private val checkInRemoteDataSource: CheckInRemoteDataSource,
   private val interactionRemoteDataSource: InteractionRemoteDataSource,
+  private val recapRemoteDataSource: RecapRemoteDataSource,
   private val errorReporter: ErrorReporter,
 ) : RemoteMirror {
 
@@ -76,8 +79,8 @@ constructor(
   }
 
   private suspend fun mirrorDetail(challengeId: String) = coroutineScope {
-    // Three independent listeners rather than a combine: a challenge with no cheers yet shouldn't
-    // hold back its habits, and combine would wait for all three to emit at least once.
+    // Independent listeners rather than a combine: a challenge with no cheers or recaps yet
+    // shouldn't hold back its habits, and combine would wait for every stream to emit at least once.
     launch {
       isolated {
         habitRemoteDataSource.observeForChallenge(challengeId).collect { habits ->
@@ -93,6 +96,7 @@ constructor(
         }
       }
     }
+    launch { isolated { recapRemoteDataSource.observeForChallenge(challengeId).collect { recaps -> recaps.forEach { recapDao.upsert(it) } } } }
   }
 
   /**

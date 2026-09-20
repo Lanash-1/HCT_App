@@ -18,3 +18,7 @@ local.properties
 app/src/dev/google-services.json
 app/src/prod/google-services.json
 google-services.json
+app/src/dev/supabase.properties
+app/src/prod/supabase.properties
+supabase/.temp
+supabase/.branches

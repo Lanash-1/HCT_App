@@ -1,0 +1,7 @@
+# Template only. Copy to app/src/prod/supabase.properties (gitignored, never commit the real file)
+# and fill in the values from the PROD Supabase project (Project Settings > API) and the PROD
+# Sentry project (Settings > Client Keys). See docs/SUPABASE_SETUP.md.
+SUPABASE_URL=https://REPLACE_WITH_PROD_PROJECT_REF.supabase.co
+SUPABASE_ANON_KEY=REPLACE_WITH_PROD_ANON_KEY
+# Optional - leave blank to run without crash reporting.
+SENTRY_DSN=

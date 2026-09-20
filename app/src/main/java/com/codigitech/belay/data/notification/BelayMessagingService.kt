@@ -18,9 +18,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Receives FCM pushes — the tray fallback for when the app isn't open to pick state up over a
- * Firestore listener (docs/TECH_STACK.md §4).
+ * Realtime subscription (docs/TECH_STACK.md §4).
  *
- * Nothing here writes app state: the push is only an alert. The real data is read from Firestore
+ * Nothing here writes app state: the push is only an alert. The real data is read from Supabase
  * when the user opens the app, so a dropped or duplicated push can't corrupt anything.
  */
 @AndroidEntryPoint

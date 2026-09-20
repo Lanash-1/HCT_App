@@ -1,65 +1,66 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.UserEntity
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.from
 import javax.inject.Inject
-import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
-/** Firestore-backed access to the `users` collection (DATA_MODEL.md), doc ID = Firebase UID. */
+/** Supabase-backed access to the `users` table (DATA_MODEL.md), keyed by the Supabase Auth user id. */
 interface UserRemoteDataSource {
   suspend fun get(userId: String): UserEntity?
 
   suspend fun upsert(user: UserEntity)
 }
 
-private const val COLLECTION = "users"
+private const val TABLE = "users"
 
-class FirestoreUserRemoteDataSource
-@Inject
-constructor(private val firestore: FirebaseFirestore) : UserRemoteDataSource {
+class SupabaseUserRemoteDataSource @Inject constructor(private val supabase: SupabaseClient) : UserRemoteDataSource {
 
   override suspend fun get(userId: String): UserEntity? =
-    firestore.collection(COLLECTION).document(userId).get().await().toUserEntity()
+    supabase.from(TABLE).select { filter { eq("user_id", userId) } }.decodeSingleOrNull<UserRow>()?.toEntity()
 
-  // Merged rather than replaced so a field this client version doesn't know about survives a
-  // profile edit — a plain set() silently deletes anything absent from the map.
   override suspend fun upsert(user: UserEntity) {
-    firestore.collection(COLLECTION).document(user.userId).set(user.toFirestoreMap(), SetOptions.merge()).await()
+    supabase.from(TABLE).upsert(user.toRow())
   }
 }
 
-private fun UserEntity.toFirestoreMap(): Map<String, Any?> =
-  mapOf(
-    "user_id" to userId,
-    "display_name" to displayName,
-    "pair_code" to pairCode,
-    "default_mode" to defaultMode,
-    "theme_pref" to themePref,
-    "notif_daily_reminder_time" to notifDailyReminderTime,
-    "notif_allow_nudge" to notifAllowNudge,
-    "created_at" to createdAt,
-    "last_seen_at" to lastSeenAt,
-  )
+@Serializable
+internal data class UserRow(
+  @SerialName("user_id") val userId: String,
+  @SerialName("display_name") val displayName: String,
+  @SerialName("pair_code") val pairCode: String,
+  @SerialName("default_mode") val defaultMode: String,
+  @SerialName("theme_pref") val themePref: String,
+  @SerialName("notif_daily_reminder_time") val notifDailyReminderTime: String? = null,
+  @SerialName("notif_allow_nudge") val notifAllowNudge: Boolean = true,
+  @SerialName("created_at") val createdAt: Long,
+  @SerialName("last_seen_at") val lastSeenAt: Long? = null,
+)
 
-private fun DocumentSnapshot.toUserEntity(): UserEntity? {
-  if (!exists()) return null
-  val displayName = getString("display_name") ?: return null
-  val pairCode = getString("pair_code") ?: return null
-  val defaultMode = getString("default_mode") ?: return null
-  val themePref = getString("theme_pref") ?: return null
-  val notifAllowNudge = getBoolean("notif_allow_nudge") ?: return null
-  val createdAt = getLong("created_at") ?: return null
-  return UserEntity(
-    userId = id,
+internal fun UserRow.toEntity() =
+  UserEntity(
+    userId = userId,
     displayName = displayName,
     pairCode = pairCode,
     defaultMode = defaultMode,
     themePref = themePref,
-    notifDailyReminderTime = getString("notif_daily_reminder_time"),
+    notifDailyReminderTime = notifDailyReminderTime,
     notifAllowNudge = notifAllowNudge,
     createdAt = createdAt,
-    lastSeenAt = getLong("last_seen_at"),
+    lastSeenAt = lastSeenAt,
   )
-}
+
+internal fun UserEntity.toRow() =
+  UserRow(
+    userId = userId,
+    displayName = displayName,
+    pairCode = pairCode,
+    defaultMode = defaultMode,
+    themePref = themePref,
+    notifDailyReminderTime = notifDailyReminderTime,
+    notifAllowNudge = notifAllowNudge,
+    createdAt = createdAt,
+    lastSeenAt = lastSeenAt,
+  )

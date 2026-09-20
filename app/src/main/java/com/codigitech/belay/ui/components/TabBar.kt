@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,6 +56,10 @@ data class BelayTab(val key: String, val label: String, val icon: ImageVector)
  *
  * Semantics: `Role.Tab` with `selected`, inside one traversal group, so a reader announces
  * "Today, tab, 1 of 4, selected" instead of four unrelated buttons.
+ *
+ * Edge-to-edge: the bar owns the bottom system inset. Its surface is painted first and the
+ * gesture/navigation-bar inset padded inside it, so the bar runs to the screen edge with the
+ * system's transparent navigation bar over it, rather than floating above a strip of page colour.
  */
 @Composable
 fun BelayTabBar(
@@ -62,7 +71,13 @@ fun BelayTabBar(
   val colors = LocalBelayColors.current
   val type = LocalBelayType.current
 
-  Column(modifier = modifier.fillMaxWidth().background(colors.surface)) {
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(colors.surface)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+  ) {
     BelayDivider(color = colors.line)
     Row(
       modifier = Modifier.fillMaxWidth().semantics { isTraversalGroup = true }.padding(top = 8.dp, bottom = 12.dp),

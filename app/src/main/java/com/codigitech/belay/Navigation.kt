@@ -1,6 +1,12 @@
 package com.codigitech.belay
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,7 +32,10 @@ import com.codigitech.belay.ui.witnessdetail.WitnessDetailRoute
  * to an instant swap when the user has animations turned off (see `Transitions.kt`).
  *
  * `safeDrawingPadding` is applied per entry rather than once around the display, so the tab shell
- * can paint its own bar into the gesture inset while the stacked screens stay clear of it.
+ * can paint its own bar into the gesture inset while the stacked screens stay clear of it: the
+ * `MainTabs` entry takes only the top and side insets (plus the keyboard, so the bar rises with
+ * it), and `BelayTabBar` pads itself by the bottom inset with its own surface colour behind it.
+ * Edge-to-edge is mandatory from targetSdk 36 (Android 16), so every entry has to handle this.
  */
 @Composable
 fun MainNavigation(pairingLink: String? = null, onPairingLinkHandled: () -> Unit = {}) {
@@ -57,7 +66,7 @@ fun MainNavigation(pairingLink: String? = null, onPairingLinkHandled: () -> Unit
             pairingLink = pairingLink,
             onPairingLinkHandled = onPairingLinkHandled,
             // A challenger with nothing running needs to create one; a returning challenger whose
-            // challenge was just restored from Firestore goes straight back to it, rather than to
+            // challenge was just restored from the server goes straight back to it, rather than to
             // a screen whose only action would abandon it.
             onContinue = { role, hasActiveChallenge ->
               backStack.clear()
@@ -85,7 +94,11 @@ fun MainNavigation(pairingLink: String? = null, onPairingLinkHandled: () -> Unit
               backStack.clear()
               backStack.add(Auth)
             },
-            modifier = Modifier.safeDrawingPadding(),
+            modifier =
+              Modifier.windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                )
+                .imePadding(),
           )
         }
         entry<WitnessDetail> { key ->

@@ -1,11 +1,12 @@
 package com.codigitech.belay.core
 
-import com.google.firebase.crashlytics.FirebaseCrashlytics
+import io.sentry.Sentry
+import io.sentry.protocol.User
 import javax.inject.Inject
 
 /**
- * Testability seam around Crashlytics (PRD §6.8) — records the non-fatal failures this app
- * otherwise swallows silently (best-effort remote writes: a Firestore hiccup must never block the
+ * Testability seam around crash reporting (PRD §6.8) — records the non-fatal failures this app
+ * otherwise swallows silently (best-effort remote writes: a backend hiccup must never block the
  * user, but that shouldn't mean nobody ever finds out it happened).
  */
 interface ErrorReporter {
@@ -18,14 +19,23 @@ interface ErrorReporter {
 /**
  * Runs a best-effort remote write, reporting a failure instead of dropping it on the floor.
  *
- * Only for writes with no retry path — a failure here means the data never reaches Firestore at
+ * Only for writes with no retry path — a failure here means the data never reaches the backend at
  * all. Check-ins deliberately don't use this: they queue in WorkManager (PRD §6.6), so an offline
  * failure there is an expected, recoverable step, not something to page anyone about.
  */
 internal inline fun <T> ErrorReporter.bestEffort(block: () -> T): Result<T> = runCatching(block).onFailure(::recordException)
 
-class CrashlyticsErrorReporter @Inject constructor(private val crashlytics: FirebaseCrashlytics) : ErrorReporter {
-  override fun recordException(throwable: Throwable) = crashlytics.recordException(throwable)
+/**
+ * Sentry (docs/TECH_STACK.md §6a). Every call is a no-op until `SentryAndroid.init` has run in
+ * `BelayApplication`, which only happens when the flavor's `supabase.properties` has a DSN — so a
+ * fresh checkout without one still works, it just reports nowhere.
+ */
+class SentryErrorReporter @Inject constructor() : ErrorReporter {
+  override fun recordException(throwable: Throwable) {
+    Sentry.captureException(throwable)
+  }
 
-  override fun identify(userId: String?) = crashlytics.setUserId(userId.orEmpty())
+  override fun identify(userId: String?) {
+    Sentry.setUser(userId?.let { User().apply { id = it } })
+  }
 }

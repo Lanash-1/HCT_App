@@ -9,7 +9,7 @@ enum class SignupValidationError {
 private const val MIN_PASSWORD_LENGTH = 6
 
 /**
- * Lightweight client-side sanity check before calling Firebase Auth, which does the
+ * Lightweight client-side sanity check before calling Supabase Auth, which does the
  * authoritative validation server-side. Not a full RFC email grammar — just enough to catch
  * an empty/obviously-wrong field before a round trip.
  */

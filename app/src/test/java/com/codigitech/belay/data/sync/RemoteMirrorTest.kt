@@ -4,14 +4,17 @@ import com.codigitech.belay.data.local.dao.ChallengeDao
 import com.codigitech.belay.data.local.dao.CheckInDao
 import com.codigitech.belay.data.local.dao.HabitDao
 import com.codigitech.belay.data.local.dao.InteractionDao
+import com.codigitech.belay.data.local.dao.RecapDao
 import com.codigitech.belay.data.local.entity.ChallengeEntity
 import com.codigitech.belay.data.local.entity.CheckInEntity
 import com.codigitech.belay.data.local.entity.HabitEntity
 import com.codigitech.belay.data.local.entity.InteractionEntity
+import com.codigitech.belay.data.local.entity.RecapEntity
 import com.codigitech.belay.data.remote.ChallengeRemoteDataSource
 import com.codigitech.belay.data.remote.CheckInRemoteDataSource
 import com.codigitech.belay.data.remote.HabitRemoteDataSource
 import com.codigitech.belay.data.remote.InteractionRemoteDataSource
+import com.codigitech.belay.data.remote.RecapRemoteDataSource
 import com.codigitech.belay.testutil.RecordingErrorReporter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -97,6 +100,20 @@ private class FakeInteractionDao : InteractionDao {
   override suspend fun nudgeCountForDate(challengeId: String, date: Long): Int = 0
 }
 
+private class FakeRecapDao : RecapDao {
+  val stored = mutableListOf<RecapEntity>()
+
+  override suspend fun upsert(recap: RecapEntity) {
+    stored += recap
+  }
+
+  override fun observeForChallenge(challengeId: String): Flow<List<RecapEntity>> = MutableStateFlow(emptyList())
+}
+
+private class FakeRecapRemote(private val byChallenge: Map<String, List<RecapEntity>> = emptyMap()) : RecapRemoteDataSource {
+  override fun observeForChallenge(challengeId: String): Flow<List<RecapEntity>> = MutableStateFlow(byChallenge[challengeId].orEmpty())
+}
+
 private class FakeChallengeRemote(
   mine: List<ChallengeEntity> = emptyList(),
   witnessed: List<ChallengeEntity> = emptyList(),
@@ -144,11 +161,11 @@ private class FakeInteractionRemote(private val byChallenge: Map<String, List<In
 /**
  * The pull half of the sync model.
  *
- * TECH_STACK.md §5 says Room "mirrors the subset of Firestore data relevant to the signed-in user
+ * TECH_STACK.md §5 says Room "mirrors the subset of backend data relevant to the signed-in user
  * (their own challenge + the challenges they witness)". Only the push half existed: every screen
  * read local Room, and nothing ever wrote a remote challenge into it. The visible symptoms were a
  * witness permanently stuck on "Not watching anyone yet" even when correctly paired, and a
- * challenger losing their whole challenge on reinstall despite it sitting in Firestore.
+ * challenger losing their whole challenge on reinstall despite it sitting on the server.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteMirrorTest {
@@ -160,26 +177,30 @@ class RemoteMirrorTest {
     habitDao: HabitDao = FakeHabitDao(),
     checkInDao: CheckInDao = FakeCheckInDao(),
     interactionDao: InteractionDao = FakeInteractionDao(),
+    recapDao: RecapDao = FakeRecapDao(),
     challengeRemote: ChallengeRemoteDataSource = FakeChallengeRemote(),
     habitRemote: HabitRemoteDataSource = FakeHabitRemote(),
     checkInRemote: CheckInRemoteDataSource = FakeCheckInRemote(),
     interactionRemote: InteractionRemoteDataSource = FakeInteractionRemote(),
+    recapRemote: RecapRemoteDataSource = FakeRecapRemote(),
   ) =
     RemoteMirrorImpl(
       challengeDao,
       habitDao,
       checkInDao,
       interactionDao,
+      recapDao,
       challengeRemote,
       habitRemote,
       checkInRemote,
       interactionRemote,
+      recapRemote,
       errorReporter,
     )
 
   @Test
-  fun `a challenger's own challenge is pulled back out of Firestore`() = runTest {
-    // The reinstall case: Firestore has the challenge, Room is empty, and nothing used to bridge
+  fun `a challenger's own challenge is pulled back out of the server`() = runTest {
+    // The reinstall case: the server has the challenge, Room is empty, and nothing used to bridge
     // the two — so Today showed "No active challenge" for a challenge that plainly existed.
     val challengeDao = FakeChallengeDao()
     val remote = FakeChallengeRemote(mine = listOf(challenge("c1")))
@@ -271,7 +292,7 @@ class RemoteMirrorTest {
 
   @Test
   fun `a check-in still waiting to upload is never overwritten by the server's older copy`() = runTest {
-    // The user taps a habit offline; WorkManager still owes Firestore that write (PRD §6.6). If
+    // The user taps a habit offline; WorkManager still owes the server that write (PRD §6.6). If
     // the mirror wrote the server's stale row over it, the tap would visibly undo itself and the
     // queued write would then push the wrong value back up.
     val pending = CheckInEntity("ci1", "h1", "c1", 20_000L, done = true, checkedAt = 5L, clientIdempotencyKey = "ci1", synced = false)
@@ -330,6 +351,22 @@ class RemoteMirrorTest {
   }
 
   @Test
+  fun `weekly recaps are mirrored, so the Recap tab has something to show`() = runTest {
+    // Recaps are written only by the weekly-recap Edge Function; before this nothing ever put one
+    // on a device, so the Recap tab could only ever show its empty state.
+    val recapDao = FakeRecapDao()
+    val recap = RecapEntity("r1", "c1", 20_000L, 20_006L, 18, 21, 4, "[]", 1_700_000_000_000L)
+
+    backgroundScope.launch {
+      mirror(recapDao = recapDao, challengeRemote = FakeChallengeRemote(mine = listOf(challenge("c1"))), recapRemote = FakeRecapRemote(mapOf("c1" to listOf(recap))))
+        .mirrorForUser("arun")
+    }
+    runCurrent()
+
+    assertEquals(listOf(recap), recapDao.stored)
+  }
+
+  @Test
   fun `a challenge that appears later is picked up without restarting the mirror`() = runTest {
     // The challenger creates a challenge on their phone while the witness has the app open —
     // the witness's Watching screen has to fill in on its own.
@@ -365,7 +402,7 @@ class RemoteMirrorTest {
     runCurrent()
 
     assertEquals(listOf(goodHabit), habitDao.stored)
-    assertTrue("the failure should reach Crashlytics, not vanish", errorReporter.recorded.any { it is HabitStreamUnavailable })
+    assertTrue("the failure should reach Sentry, not vanish", errorReporter.recorded.any { it is HabitStreamUnavailable })
   }
 
   @Test

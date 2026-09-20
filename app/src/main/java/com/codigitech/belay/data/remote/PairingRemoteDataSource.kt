@@ -1,14 +1,16 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.PairingEntity
-import com.google.firebase.firestore.FirebaseFirestore
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.from
 import javax.inject.Inject
-import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /**
- * Firestore-backed lookup for the `pairings` collection (DATA_MODEL.md). A pairing is created by
- * one device and completed by another, so it can never be resolved from local Room alone — this
- * is the source of truth `PairingRepository` reads/writes through.
+ * Supabase-backed lookup for the `pairings` table (DATA_MODEL.md). A pairing is created by one
+ * device and completed by another, so it can never be resolved from local Room alone — this is
+ * the source of truth `PairingRepository` reads/writes through.
  */
 interface PairingRemoteDataSource {
   suspend fun upsert(pairing: PairingEntity)
@@ -19,58 +21,55 @@ interface PairingRemoteDataSource {
   suspend fun findPairedContacts(userId: String): List<PairingEntity>
 }
 
-private const val COLLECTION = "pairings"
+private const val TABLE = "pairings"
 
-class FirestorePairingRemoteDataSource
-@Inject
-constructor(private val firestore: FirebaseFirestore) : PairingRemoteDataSource {
+class SupabasePairingRemoteDataSource @Inject constructor(private val supabase: SupabaseClient) : PairingRemoteDataSource {
 
   override suspend fun upsert(pairing: PairingEntity) {
-    firestore.collection(COLLECTION).document(pairing.pairingId).set(pairing.toFirestoreMap()).await()
+    supabase.from(TABLE).upsert(pairing.toRow())
   }
 
-  override suspend fun findPendingByCode(pairCode: String): PairingEntity? {
-    val snapshot =
-      firestore
-        .collection(COLLECTION)
-        .whereEqualTo("pair_code", pairCode)
-        .whereEqualTo("status", "pending")
-        .limit(1)
-        .get()
-        .await()
-    return snapshot.documents.firstOrNull()?.toPairingEntity()
-  }
+  override suspend fun findPendingByCode(pairCode: String): PairingEntity? =
+    supabase
+      .from(TABLE)
+      .select {
+        filter {
+          eq("pair_code", pairCode)
+          eq("status", "pending")
+        }
+        limit(1)
+      }
+      .decodeSingleOrNull<PairingRow>()
+      ?.toEntity()
 
-  override suspend fun findPairedContacts(userId: String): List<PairingEntity> {
-    val asFrom =
-      firestore.collection(COLLECTION).whereEqualTo("from_user_id", userId).whereEqualTo("status", "paired").get().await()
-    val asTo = firestore.collection(COLLECTION).whereEqualTo("to_user_id", userId).whereEqualTo("status", "paired").get().await()
-    return (asFrom.documents + asTo.documents).mapNotNull { it.toPairingEntity() }
-  }
+  override suspend fun findPairedContacts(userId: String): List<PairingEntity> =
+    supabase
+      .from(TABLE)
+      .select {
+        filter {
+          or {
+            eq("from_user_id", userId)
+            eq("to_user_id", userId)
+          }
+          eq("status", "paired")
+        }
+      }
+      .decodeList<PairingRow>()
+      .map { it.toEntity() }
 }
 
-private fun PairingEntity.toFirestoreMap(): Map<String, Any?> =
-  mapOf(
-    "pairing_id" to pairingId,
-    "pair_code" to pairCode,
-    "from_user_id" to fromUserId,
-    "to_user_id" to toUserId,
-    "status" to status,
-    "created_at" to createdAt,
-  )
+@Serializable
+internal data class PairingRow(
+  @SerialName("pairing_id") val pairingId: String,
+  @SerialName("pair_code") val pairCode: String,
+  @SerialName("from_user_id") val fromUserId: String,
+  @SerialName("to_user_id") val toUserId: String? = null,
+  val status: String,
+  @SerialName("created_at") val createdAt: Long,
+)
 
-private fun com.google.firebase.firestore.DocumentSnapshot.toPairingEntity(): PairingEntity? {
-  val pairingId = getString("pairing_id") ?: return null
-  val pairCode = getString("pair_code") ?: return null
-  val fromUserId = getString("from_user_id") ?: return null
-  val status = getString("status") ?: return null
-  val createdAt = getLong("created_at") ?: return null
-  return PairingEntity(
-    pairingId = pairingId,
-    pairCode = pairCode,
-    fromUserId = fromUserId,
-    toUserId = getString("to_user_id"),
-    status = status,
-    createdAt = createdAt,
-  )
-}
+internal fun PairingRow.toEntity() =
+  PairingEntity(pairingId = pairingId, pairCode = pairCode, fromUserId = fromUserId, toUserId = toUserId, status = status, createdAt = createdAt)
+
+internal fun PairingEntity.toRow() =
+  PairingRow(pairingId = pairingId, pairCode = pairCode, fromUserId = fromUserId, toUserId = toUserId, status = status, createdAt = createdAt)

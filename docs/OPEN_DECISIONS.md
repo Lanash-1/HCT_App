@@ -23,24 +23,24 @@ completed.
 If the domain ever needs to change, it's a two-line edit (the constant in `PairingDeepLink.kt` and
 the `android:host` in the manifest), but any invite link already sent out stops working.
 
-## 2. Profile documents are readable by any signed-in user — **decided: leave as-is for v1**
+## 2. Profile rows are readable by any signed-in user — **decided: leave as-is for v1**
 
-`backend/firestore.rules` allows `read` on `/users/{userId}` for anyone signed in. That's there so
-a witness can resolve a challenger's display name (and vice versa) without a server round-trip.
+The RLS policy `users_select` in `supabase/migrations/20260920000000_init.sql` is `using (true)`
+for the `authenticated` role — any signed-in user can read any `users` row. That's there so a
+witness can resolve a challenger's display name (and vice versa) without a server round-trip.
 
-**What it means in practice:** a signed-in user who already knows another account's Firebase UID
-could read that profile's `display_name`, `pair_code` and `last_seen_at`. UIDs aren't discoverable
+**What it means in practice:** a signed-in user who already knows another account's Supabase auth
+UUID could read that profile's `display_name`, `pair_code` and `last_seen_at`. UIDs aren't discoverable
 in the app — you get one by pairing — so the practical exposure is the people you've paired with.
 The privacy policy is worded to match this rather than overclaiming.
 
 Habit data, check-ins, misses and cheer/nudge messages are *not* affected: those are already scoped
-to challenge membership, and device push tokens live in an owner-only subdocument.
+to challenge membership, and device push tokens live in the owner-only `push_tokens` table.
 
 **Decided (2026-09-05):** leave as-is for v1, revisit before public launch rather than doing it now.
-If it's picked back up, the fix is narrowing the rule to "self, or a user you share a challenge
-with" — Firestore rules can't run queries, so that needs the paired user ids denormalised onto the
-profile (e.g. a `visible_to` array maintained by the pairing Cloud Function), which is a real
-backend change, not a rules tweak.
+If it's picked back up, the fix is cheap now: RLS policies *can* run queries, so `users_select`
+becomes "self, or a user you share a challenge or a paired pairing with" — one `exists (...)`
+subquery in the migration, no denormalisation needed.
 
 ## 3. Cheer/nudge quick-pick shortcuts, or free text only? — **decided: free text only**
 
@@ -50,24 +50,35 @@ question was whether to also offer a couple of one-tap defaults ("Nice!", "Don't
 **Decided (2026-09-05): free text only**, as originally implemented. No code change needed —
 the tone-preset system the PRD explicitly dropped (§6.10) stays dropped.
 
-## 4. Firebase projects, Blaze plan, and Cloud Functions deployment — **BLOCKS RELEASE**
+## 4. Supabase projects, secrets, and Edge Function deployment — **BLOCKS RELEASE**
 
-None of the backend runs anywhere yet. Everything in `backend/functions` is written and unit-tested,
-but it has never been deployed, because deploying needs things only you can do:
+None of the backend runs anywhere yet. Everything in `supabase/` (schema + RLS migration, four Edge
+Functions) is written and unit-tested, but it has never been deployed, because deploying needs
+accounts and secrets only you can create. The full checklist is
+[docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md); the short version:
 
-- `firebase login` (interactive browser OAuth).
-- The **Blaze** (pay-as-you-go) plan — Cloud Functions don't deploy on Spark.
-- A **prod** Firebase project (dev exists; prod is created before the first release build).
-- A real `google-services.json` in `app/src/dev/` and `app/src/prod/` (templates are checked in as
-  `.example`). Until one exists the Firebase Gradle plugins are skipped entirely — so the app
-  builds, but Auth, Firestore, Crashlytics and push are all inert.
+- Create the **dev** and **prod** Supabase projects (free tier allows two) and turn **off** email
+  confirmation in each (Auth → Providers → Email).
+- Put each project's URL + anon key into `app/src/dev/supabase.properties` and
+  `app/src/prod/supabase.properties` (templates checked in as `.example`). Until one exists the app
+  still builds, but shows its "backend not configured" screen instead of signing anyone in.
+- `supabase link` + `supabase db push` (schema, RLS, triggers, cron jobs) and
+  `supabase functions deploy` per project.
+- Vault secrets `project_url` and `service_role_key` in each project's SQL editor — the cron jobs
+  and push triggers read them; without them `day-rollover`/`weekly-recap` never fire and no push
+  is sent (writes still succeed).
+- A Firebase **service-account JSON** (the Firebase project `belay-883c4` is kept only for FCM)
+  stored as the Edge Function secret `FCM_SERVICE_ACCOUNT_JSON`.
+- **Sentry** projects (dev, prod) and their DSNs in the same `supabase.properties` files.
 
-**Worth knowing:** the app now depends on functions being deployed for things a user would notice —
-push notifications, the weekly recap, and account deletion (PRD §6.3, a Play policy requirement).
-Deploy before you submit, not after.
+**Worth knowing:** the app depends on the functions being deployed for things a user would notice —
+push notifications, the nightly streak/grace rollover, the weekly recap, and account deletion
+(PRD §6.3, a Play policy requirement). Deploy before you submit, not after.
 
-New since the last docs pass, so remember to deploy these too: `onCheckInWritten` (a Firestore
-trigger, not a scheduled function) and the updated `firestore.rules`.
+**Free-tier reality:** a project that exceeds its quota answers HTTP 402, and one idle for 7 days is
+paused and answers HTTP 540. The app detects both and shows a full-screen "Belay is temporarily
+unavailable" notice with Retry (TECH_STACK.md §3a); getting it back is a dashboard action
+(restore / wait for the monthly reset / upgrade), not an app fix.
 
 ## 5. Play Console entry, listing, and legal review — **BLOCKS RELEASE**
 
@@ -101,9 +112,9 @@ Flagging these because they're judgment calls, not spec:
 - **A challenge that loses its witness adopts the challenger's next paired contact automatically**,
   rather than asking. With one witness per challenge there's nothing to choose between, and the
   alternative was a dead end (see PRD §6.7 work).
-- **Check-in sync failures are not sent to Crashlytics**, unlike other swallowed remote failures —
+- **Check-in sync failures are not sent to Sentry**, unlike other swallowed remote failures —
   they queue in WorkManager and retry, so reporting them would mean a report every time someone
   checks a habit off on the train.
 - **Push notification copy** ("Arun finished the day", "Meera cheered you on") is mine —
-  `backend/functions/lib/buildPushMessage.js` and `data/notification/PushChannels.kt`. Worth a read
+  `supabase/functions/_shared/buildPushMessage.ts` and `data/notification/PushChannels.kt`. Worth a read
   since it's the app's voice in someone's notification tray.

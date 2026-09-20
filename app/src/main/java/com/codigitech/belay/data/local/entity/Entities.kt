@@ -38,12 +38,12 @@ data class ChallengeEntity(
   val durationDays: Int,
   val graceDaysTotal: Int,
   val graceDaysUsed: Int,
-  val perfectDays: Int, // running total for the whole challenge, written only by the dayRollover Catalyst Function
+  val perfectDays: Int, // running total for the whole challenge, written only by the day-rollover Edge Function
   val startDate: Long, // epoch day
   val status: String, // "active" | "completed" | "abandoned"
 )
 
-/** Mirrors DATA_MODEL.md `habits`. `currentStreak` is written only from Catalyst Function results. */
+/** Mirrors DATA_MODEL.md `habits`. `currentStreak` is written only by the day-rollover Edge Function. */
 @Entity(
   tableName = "habits",
   foreignKeys = [
@@ -65,7 +65,7 @@ data class HabitEntity(
   val reminderTime: String?, // HH:mm, nullable
   val sortOrder: Int,
   val currentStreak: Int,
-  val streakBrokenAt: String? = null, // ISO date, nullable — set by dayRollover only on the day grace exhaustion broke this habit's streak (PRD §6.2)
+  val streakBrokenAt: String? = null, // ISO date, nullable — set by day-rollover only on the day grace exhaustion broke this habit's streak (PRD §6.2)
 )
 
 /** Mirrors DATA_MODEL.md `check_ins`. One row per habit per day. */
@@ -89,7 +89,7 @@ data class CheckInEntity(
   val done: Boolean,
   val checkedAt: Long?,
   val clientIdempotencyKey: String,
-  val synced: Boolean = true, // local-only bookkeeping — false until the Firestore write succeeds (PRD §6.6)
+  val synced: Boolean = true, // local-only bookkeeping — false until the remote write succeeds (PRD §6.6)
 )
 
 /** Mirrors DATA_MODEL.md `pairings`. */

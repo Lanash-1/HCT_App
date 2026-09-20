@@ -62,9 +62,9 @@ interface ChallengeRepository {
   suspend fun attachWitnessIfMissing(challengerUserId: String, witnessUserId: String)
 
   /**
-   * Mirrors this challenge's Firestore challenge/habit docs into Room for as long as this is
+   * Mirrors this challenge's remote challenge/habit rows into Room for as long as this is
    * collected — the only path by which server-computed fields (grace/perfect-days, streaks,
-   * streak_broken_at) written by the dayRollover Cloud Function reach the device (PRD §6.2).
+   * streak_broken_at) written by the day-rollover Edge Function reach the device (PRD §6.2).
    * Never returns; cancel the caller's scope to stop.
    */
   suspend fun syncRemoteUpdates(challengeId: String)
@@ -135,7 +135,7 @@ constructor(
         )
       }
 
-    // Best-effort remote write, same pattern as PairingRepository/UserRepository: a Firestore
+    // Best-effort remote write, same pattern as PairingRepository/UserRepository: a backend
     // hiccup shouldn't block challenge creation, since Room is the source of truth for "my own"
     // data and the witness's device will pick this up once connectivity returns.
     errorReporter.bestEffort { challengeRemoteDataSource.upsert(challenge) }

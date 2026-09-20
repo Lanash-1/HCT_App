@@ -5,7 +5,7 @@ import com.codigitech.belay.data.local.entity.RecapEntity
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 
-/** Recaps are generated server-side by a weekly Catalyst Cron job (docs/DATA_MODEL.md `recaps`) — read-only locally. */
+/** Recaps are generated server-side by the weekly-recap Edge Function (pg_cron) (docs/DATA_MODEL.md `recaps`) — read-only locally. */
 interface RecapRepository {
   fun observeForChallenge(challengeId: String): Flow<List<RecapEntity>>
 }

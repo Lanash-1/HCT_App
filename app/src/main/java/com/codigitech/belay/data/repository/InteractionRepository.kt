@@ -19,7 +19,7 @@ sealed interface CheerOrNudgeResult {
 
   data object MessageTooLong : CheerOrNudgeResult
 
-  /** Client-side check for immediate UX feedback; the Catalyst Function re-enforces this server-side. */
+  /** Client-side check for immediate UX feedback; a partial unique index re-enforces this server-side. */
   data object AlreadyNudgedToday : CheerOrNudgeResult
 }
 
@@ -31,8 +31,8 @@ interface InteractionRepository {
      * because the compose dialog counts down against it, and the UI has no business importing an
      * `Impl` (see CLAUDE.md — every backend touchpoint sits behind a wrapper interface).
      *
-     * Mirrored by `backend/functions/lib/validateMessage.js`; the server is the authority, this
-     * just stops the user typing past it.
+     * Mirrored by the CHECK constraint on `interactions.message` (supabase/migrations); the server
+     * is the authority, this just stops the user typing past it.
      */
     const val MAX_MESSAGE_LENGTH = 140
   }
@@ -87,9 +87,8 @@ constructor(
         createdAt = clock.nowEpochMillis(),
       )
     // Local-first, then push: the witness sees their own message land immediately, and the
-    // challenger's device picks it up through RemoteMirror. Best-effort rather than blocking —
-    // Firestore's SDK queues the write itself when the connection is down, and a failure here is
-    // reported rather than silently dropped (PRD §6.8).
+    // challenger's device picks it up through RemoteMirror. Best-effort rather than blocking — a
+    // failure here is reported rather than silently dropped (PRD §6.8).
     interactionDao.upsert(interaction)
     errorReporter.bestEffort { interactionRemoteDataSource.upsert(interaction) }
     return CheerOrNudgeResult.Success(interaction)

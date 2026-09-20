@@ -19,7 +19,18 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:windowSoftInputMode="adjustResize"
-        android:theme="@style/Theme.Belay">
+        android:theme="@style/Theme.Belay"
+        android:enableOnBackInvokedCallback="true">
+        <!--
+          Predictive back (Android 13+). Android 16 turns this on by default for apps targeting 36
+          and stops calling onBackPressed()/KEYCODE_BACK, so the app is written against the
+          OnBackInvokedCallback path only: ComponentActivity + Navigation 3's NavDisplay drive the
+          in-app back animation, and nothing overrides onBackPressed(). Saying "true" here makes
+          the same behaviour hold on Android 13–15, where the default is still off.
+        -->
+        <!-- Sentry is initialised in BelayApplication with the DSN from supabase.properties. -->
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">

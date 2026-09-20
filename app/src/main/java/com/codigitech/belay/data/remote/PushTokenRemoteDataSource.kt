@@ -1,18 +1,18 @@
 package com.codigitech.belay.data.remote
 
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.postgrest.from
 import javax.inject.Inject
-import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /**
- * This device's FCM registration tokens (docs/DATA_MODEL.md `users/{id}/private/push`).
+ * This device's FCM registration tokens (docs/DATA_MODEL.md `push_tokens`).
  *
- * Deliberately not a field on the `users` document: that document is readable by any signed-in
- * user (a witness needs to resolve a challenger's display name), and Firestore rules can't
- * restrict reads per field — so a token stored there would be readable by everyone. The
- * subdocument is owner-only, and Cloud Functions reach it through the Admin SDK.
+ * Deliberately not a column on `users`: that row is readable by any signed-in user (a witness
+ * needs to resolve a challenger's display name), and row-level security can't hide one column —
+ * so a token stored there would be readable by everyone. `push_tokens` is owner-only, and the
+ * `notify` Edge Function reads it with the service role.
  */
 interface PushTokenRemoteDataSource {
   suspend fun addPushToken(userId: String, token: String)
@@ -20,25 +20,24 @@ interface PushTokenRemoteDataSource {
   suspend fun removePushToken(userId: String, token: String)
 }
 
-private const val COLLECTION = "users"
-private const val PRIVATE_COLLECTION = "private"
-private const val PUSH_DOC = "push"
-private const val FIELD = "fcm_tokens"
+private const val TABLE = "push_tokens"
 
-class FirestorePushTokenRemoteDataSource
-@Inject
-constructor(private val firestore: FirebaseFirestore) : PushTokenRemoteDataSource {
+class SupabasePushTokenRemoteDataSource @Inject constructor(private val supabase: SupabaseClient) : PushTokenRemoteDataSource {
 
-  // arrayUnion/arrayRemove rather than read-modify-write: one user can have several devices, and
-  // two of them registering at once must not clobber each other's token.
+  // One row per (user, token) with a composite primary key, so two devices registering at once
+  // can't clobber each other — the equivalent of Firestore's arrayUnion.
   override suspend fun addPushToken(userId: String, token: String) {
-    pushDoc(userId).set(mapOf(FIELD to FieldValue.arrayUnion(token)), SetOptions.merge()).await()
+    supabase.from(TABLE).upsert(PushTokenRow(userId = userId, token = token)) { ignoreDuplicates = true }
   }
 
   override suspend fun removePushToken(userId: String, token: String) {
-    pushDoc(userId).set(mapOf(FIELD to FieldValue.arrayRemove(token)), SetOptions.merge()).await()
+    supabase.from(TABLE).delete {
+      filter {
+        eq("user_id", userId)
+        eq("token", token)
+      }
+    }
   }
-
-  private fun pushDoc(userId: String) =
-    firestore.collection(COLLECTION).document(userId).collection(PRIVATE_COLLECTION).document(PUSH_DOC)
 }
+
+@Serializable internal data class PushTokenRow(@SerialName("user_id") val userId: String, val token: String)

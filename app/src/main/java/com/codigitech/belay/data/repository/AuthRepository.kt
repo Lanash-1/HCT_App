@@ -3,17 +3,21 @@ package com.codigitech.belay.data.repository
 import com.codigitech.belay.core.LocalDataReset
 import com.codigitech.belay.domain.auth.SignupValidationError
 import com.codigitech.belay.domain.auth.validateSignup
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.functions.FirebaseFunctions
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.exception.AuthRestException
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.functions.functions
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-/** Firebase UID (see docs/DATA_MODEL.md `users.user_id` and TECH_STACK.md §10 for why auth moved off Catalyst). */
+/** The Supabase Auth user id (see docs/DATA_MODEL.md `users.user_id` and TECH_STACK.md §10). */
 sealed interface AuthOutcome {
   data class Success(val userId: String) : AuthOutcome
 
@@ -49,66 +53,92 @@ interface AuthRepository {
 
   suspend fun logOut()
 
-  /** Deletes the account and its data server-side (backend/functions `deleteAccount`), then clears local state. */
+  /** Deletes the account and its data server-side (`supabase/functions/delete-account`), then clears local state. */
   suspend fun deleteAccount(): AccountDeletionResult
 }
 
-class FirebaseAuthRepositoryImpl
+/**
+ * Supabase Auth, email + password with email confirmation switched off in the project settings
+ * (docs/SUPABASE_SETUP.md) — a sign-up is therefore a sign-in, exactly as the Firebase version was.
+ */
+class SupabaseAuthRepositoryImpl
 @Inject
 constructor(
-  private val firebaseAuth: FirebaseAuth,
-  private val firebaseFunctions: FirebaseFunctions,
+  private val supabase: SupabaseClient,
   private val localDataReset: LocalDataReset,
 ) : AuthRepository {
 
   override suspend fun signUp(email: String, password: String): AuthOutcome {
     validateSignup(email, password)?.let { return AuthOutcome.ValidationFailed(it) }
     return try {
-      val result = firebaseAuth.createUserWithEmailAndPassword(email, password).await()
-      AuthOutcome.Success(result.user?.uid.orEmpty())
+      supabase.auth.signUpWith(Email) {
+        this.email = email
+        this.password = password
+      }
+      // With confirmation disabled the sign-up lands a session straight away. If a project has
+      // confirmation turned on after all, there is no session — say so rather than pretend.
+      supabase.auth.currentUserOrNull()?.id?.let { AuthOutcome.Success(it) } ?: AuthOutcome.Failure(CONFIRMATION_REQUIRED)
     } catch (e: Exception) {
-      AuthOutcome.Failure(e.message ?: "Sign up failed")
+      AuthOutcome.Failure(e.userMessage("Sign up failed"))
     }
   }
 
   override suspend fun logIn(email: String, password: String): AuthOutcome {
     validateSignup(email, password)?.let { return AuthOutcome.ValidationFailed(it) }
     return try {
-      val result = firebaseAuth.signInWithEmailAndPassword(email, password).await()
-      AuthOutcome.Success(result.user?.uid.orEmpty())
+      supabase.auth.signInWith(Email) {
+        this.email = email
+        this.password = password
+      }
+      AuthOutcome.Success(supabase.auth.currentUserOrNull()?.id.orEmpty())
     } catch (e: Exception) {
-      AuthOutcome.Failure(e.message ?: "Log in failed")
+      AuthOutcome.Failure(e.userMessage("Log in failed"))
     }
   }
 
-  override fun currentUserId(): String? = firebaseAuth.currentUser?.uid
+  override fun currentUserId(): String? = supabase.auth.currentUserOrNull()?.id
 
-  override fun observeCurrentUserId(): Flow<String?> = callbackFlow {
-    val listener = FirebaseAuth.AuthStateListener { auth -> trySend(auth.currentUser?.uid) }
-    // addAuthStateListener fires immediately with the current state, so there's no separate
-    // initial emission to arrange.
-    firebaseAuth.addAuthStateListener(listener)
-    awaitClose { firebaseAuth.removeAuthStateListener(listener) }
-  }
+  override fun observeCurrentUserId(): Flow<String?> =
+    supabase.auth.sessionStatus
+      // The stored session is still being loaded: neither "signed in" nor "signed out" yet, and
+      // emitting null here would tear down a mirror that is about to be wanted.
+      .filterNot { it is SessionStatus.Initializing }
+      .map { status ->
+        when (status) {
+          is SessionStatus.Authenticated -> status.session.user?.id
+          is SessionStatus.NotAuthenticated -> null
+          // A failed token refresh (offline at launch) is not a sign-out: the session is kept and
+          // retried, so whoever was signed in still is.
+          else -> supabase.auth.currentUserOrNull()?.id
+        }
+      }
+      .distinctUntilChanged()
 
-  override fun currentUserEmail(): String? = firebaseAuth.currentUser?.email
+  override fun currentUserEmail(): String? = supabase.auth.currentUserOrNull()?.email
 
   override suspend fun logOut() {
     // Room otherwise keeps mirroring the previous account's data — the next person who signs in
     // on this device would see it until it's overwritten.
     withContext(Dispatchers.IO) { localDataReset.clearAll() }
-    firebaseAuth.signOut()
+    supabase.auth.signOut()
   }
 
   override suspend fun deleteAccount(): AccountDeletionResult =
     try {
-      // Deletes Firestore data (challenges/habits/check-ins/interactions/recaps/pairings) and the
-      // Auth user server-side, with admin privileges — see backend/functions/index.js deleteAccount.
-      firebaseFunctions.getHttpsCallable("deleteAccount").call().await()
+      // Deletes the auth user with the service role; every row that belongs to the account goes
+      // with it through the foreign keys' on-delete rules (supabase/migrations, DATA_MODEL.md).
+      supabase.functions.invoke("delete-account")
       withContext(Dispatchers.IO) { localDataReset.clearAll() }
-      firebaseAuth.signOut()
+      supabase.auth.signOut()
       AccountDeletionResult.Success
     } catch (e: Exception) {
-      AccountDeletionResult.Failure(e.message ?: "Couldn't delete account")
+      AccountDeletionResult.Failure(e.userMessage("Couldn't delete account"))
     }
+
+  private fun Exception.userMessage(fallback: String): String =
+    (this as? AuthRestException)?.errorDescription?.takeIf { it.isNotBlank() } ?: message?.takeIf { it.isNotBlank() } ?: fallback
+
+  private companion object {
+    const val CONFIRMATION_REQUIRED = "Check your inbox to confirm your email, then log in."
+  }
 }

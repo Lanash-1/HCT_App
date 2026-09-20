@@ -49,14 +49,13 @@ constructor(
         synced = false,
       )
 
-    // Local-first: a Firestore hiccup must never block a check-in (PRD §6.6 offline tolerance).
+    // Local-first: a backend hiccup must never block a check-in (PRD §6.6 offline tolerance).
     // Unlike ChallengeRepositoryImpl/PairingRepository's best-effort-and-forget pattern, a failure
     // here queues a real retry (WorkManager, gated on connectivity) instead of just dropping it.
     //
-    // The timeout matters as much as the try/catch: with no connectivity at all (not just a fast
-    // server error), Firestore's write Task doesn't throw — it just never completes, since the
-    // SDK queues it client-side until the connection returns. Without a bound here, "instant"
-    // optimistic UI would instead hang indefinitely offline.
+    // The timeout matters as much as the try/catch: a Supabase write over a slow or half-dead
+    // connection can sit in the HTTP client for a long time before it fails. Without a bound here,
+    // "instant" optimistic UI would instead hang on the network.
     val remoteSucceeded = withTimeoutOrNull(REMOTE_WRITE_TIMEOUT_MILLIS) { runCatching { checkInRemoteDataSource.upsert(checkIn) } }
       ?.isSuccess == true
     val localCheckIn = if (remoteSucceeded) checkIn.copy(synced = true) else checkIn

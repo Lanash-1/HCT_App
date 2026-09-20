@@ -16,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.codigitech.belay.theme.BelayTheme
+import com.codigitech.belay.ui.backendunavailable.BackendUnavailableRoute
+import com.codigitech.belay.ui.backendunavailable.BackendUnavailableViewModel
+import androidx.compose.foundation.layout.safeDrawingPadding
 import com.codigitech.belay.theme.LocalBelayColors
 import androidx.compose.foundation.background
 import dagger.hilt.android.AndroidEntryPoint
@@ -52,12 +55,24 @@ class MainActivity : ComponentActivity() {
         onDispose {}
       }
 
+      // Supabase answering 402 (over quota) or 540 (paused) means every screen would fail, so the
+      // whole nav graph is replaced by one honest screen rather than each tab erroring in its own
+      // way (docs/TECH_STACK.md "Free-tier limits"). Coming back is a cold start: the Auth entry
+      // re-routes a still-signed-in user straight through.
+      val backendViewModel: BackendUnavailableViewModel = hiltViewModel()
+      val backendState by backendViewModel.uiState.collectAsState()
+
       BelayTheme(darkTheme = darkTheme) {
         Box(modifier = Modifier.fillMaxSize().background(LocalBelayColors.current.bg)) {
-          MainNavigation(
-            pairingLink = pendingPairingLink.value,
-            onPairingLinkHandled = { pendingPairingLink.value = null },
-          )
+          val outage = backendState.outage
+          if (outage != null) {
+            BackendUnavailableRoute(outage = outage, modifier = Modifier.safeDrawingPadding(), viewModel = backendViewModel)
+          } else {
+            MainNavigation(
+              pairingLink = pendingPairingLink.value,
+              onPairingLinkHandled = { pendingPairingLink.value = null },
+            )
+          }
         }
       }
     }

@@ -36,7 +36,7 @@ data class OnboardingUiState(
   /**
    * Whether this user already has a challenge running.
    *
-   * Since Room is hydrated from Firestore on login (TECH_STACK.md §5), a returning challenger
+   * Since Room is hydrated from the server on login (TECH_STACK.md §5), a returning challenger
    * arrives here with a challenge already in hand — and should be taken back to it rather than to
    * the create screen, whose Save button abandons it (PRD §8).
    */

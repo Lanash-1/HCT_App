@@ -52,7 +52,7 @@ constructor(
           _uiState.value = AppSessionUiState(isLoading = false)
         } else {
           // collectLatest cancels this scope when the user changes, so signing out tears down the
-          // mirror and its Firestore listeners rather than leaving them on the old account.
+          // mirror and its Realtime subscriptions rather than leaving them on the old account.
           coroutineScope {
             // FCM rotates tokens on its own schedule, including while the app is closed —
             // re-register on every start so a returning user doesn't silently stop receiving pushes.

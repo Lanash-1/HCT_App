@@ -49,7 +49,7 @@ constructor(
         status = "pending",
         createdAt = clock.nowEpochMillis(),
       )
-    // Best-effort remote write: a Firestore hiccup shouldn't crash role pick, and the code is
+    // Best-effort remote write: a backend hiccup shouldn't crash role pick, and the code is
     // still usable once connectivity returns (no dedicated retry queue for this yet, unlike
     // check-ins' WorkManager queue — see TECH_STACK.md §5).
     errorReporter.bestEffort { remoteDataSource.upsert(pairing) }

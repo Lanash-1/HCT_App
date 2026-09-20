@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -6,17 +8,32 @@ plugins {
   alias(libs.plugins.hilt.android)
 }
 
-// Firebase (Crashlytics, FCM) needs a real google-services.json per environment (see
-// docs/TECH_STACK.md §Environments). Dev/prod Catalyst+Firebase projects aren't both created
-// yet, so these plugins are applied only once the matching config file exists — that keeps
-// `./gradlew build` working for anyone who hasn't set up Firebase locally yet.
+// Firebase is kept for one thing only — FCM push delivery (docs/TECH_STACK.md §6). Its Gradle
+// plugin needs a real google-services.json per environment, so it is applied only once the
+// matching config file exists — that keeps `./gradlew build` working on a fresh checkout.
 val hasGoogleServicesConfig =
   file("google-services.json").exists() ||
     listOf("dev", "prod").any { flavor -> file("src/$flavor/google-services.json").exists() }
 
 if (hasGoogleServicesConfig) {
   apply(plugin = "com.google.gms.google-services")
-  apply(plugin = "com.google.firebase.crashlytics")
+}
+
+// Supabase + Sentry config per environment (docs/TECH_STACK.md §9b, docs/SUPABASE_SETUP.md):
+// `app/src/<flavor>/supabase.properties`, gitignored, with a checked-in `.example`. A missing file
+// still builds — the app then shows its "backend not configured" state instead of crashing.
+fun backendProperties(flavor: String): Properties =
+  Properties().apply {
+    val propertiesFile = file("src/$flavor/supabase.properties")
+    if (propertiesFile.exists()) propertiesFile.inputStream().use { load(it) }
+  }
+
+fun com.android.build.api.dsl.VariantDimension.backendConfig(flavor: String) {
+  val properties = backendProperties(flavor)
+  fun quoted(key: String) = "\"${properties.getProperty(key, "").trim()}\""
+  buildConfigField("String", "SUPABASE_URL", quoted("SUPABASE_URL"))
+  buildConfigField("String", "SUPABASE_ANON_KEY", quoted("SUPABASE_ANON_KEY"))
+  buildConfigField("String", "SENTRY_DSN", quoted("SENTRY_DSN"))
 }
 
 android {
@@ -32,15 +49,17 @@ android {
 
     flavorDimensions += "env"
     productFlavors {
-        // Both flavors share the applicationId: the dev Firebase Android app is registered
-        // under the bare package name, and Google Services matches applicationId exactly —
-        // an applicationIdSuffix here would break dev's Firebase/Crashlytics wiring.
+        // Both flavors share the applicationId: the (FCM-only) dev Firebase Android app is
+        // registered under the bare package name, and Google Services matches applicationId
+        // exactly — an applicationIdSuffix here would break dev's push wiring.
         create("dev") {
             dimension = "env"
             versionNameSuffix = "-dev"
+            backendConfig("dev")
         }
         create("prod") {
             dimension = "env"
+            backendConfig("prod")
         }
     }
 
@@ -57,7 +76,7 @@ android {
     buildFeatures {
       compose = true
       aidl = false
-      buildConfig = false
+      buildConfig = true
       shaders = false
     }
 
@@ -122,15 +141,23 @@ dependencies {
   ksp(libs.hilt.android.compiler)
   implementation(libs.androidx.hilt.navigation.compose)
 
-  // Firebase: crash reporting, auth, backend (Data Store -> Firestore, Functions -> callable)
+  // Backend: Supabase (Auth, Postgres via PostgREST, Realtime, Edge Functions) — docs/TECH_STACK.md §3
+  implementation(platform(libs.supabase.bom))
+  implementation(libs.supabase.auth)
+  implementation(libs.supabase.postgrest)
+  implementation(libs.supabase.realtime)
+  implementation(libs.supabase.functions)
+  // Ktor engine for supabase-kt; OkHttp so BackendHealth can intercept every response (di/BackendModule.kt)
+  implementation(libs.ktor.client.okhttp)
+  implementation(libs.kotlinx.serialization.json)
+
+  // Push delivery only: FCM is the one Firebase service left (docs/TECH_STACK.md §6)
   implementation(platform(libs.firebase.bom))
-  implementation(libs.firebase.crashlytics)
-  implementation(libs.firebase.auth)
-  implementation(libs.firebase.firestore)
-  implementation(libs.firebase.functions)
   implementation(libs.firebase.messaging)
   implementation(libs.kotlinx.coroutines.play.services)
-  implementation(libs.kotlinx.serialization.json)
+
+  // Crash & non-fatal reporting (docs/TECH_STACK.md §6a)
+  implementation(libs.sentry.android)
 
   // Local persistence (offline cache + sync queue, see docs/TECH_STACK.md §5)
   implementation(libs.androidx.room.runtime)

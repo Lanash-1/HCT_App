@@ -119,7 +119,7 @@ constructor(
         }
         .onEach { state ->
           // Preserve the account-action fields — they're set outside this Room-driven pipeline
-          // (deleteAccount/exportData) and a background Firestore sync elsewhere in the app can
+          // (deleteAccount/exportData) and a background sync elsewhere in the app can
           // cause this pipeline to re-emit at any time; a raw replace would wipe them out.
           _uiState.update { current ->
             state.copy(

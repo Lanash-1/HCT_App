@@ -47,10 +47,10 @@ constructor(
 ) : UserRepository {
 
   override suspend fun ensureProfile(userId: String, displayName: String): UserEntity {
-    // Firestore reads/writes can fail (offline, a flaky connection right at app start) — Room is
+    // Remote reads/writes can fail (offline, a flaky connection right at app start) — Room is
     // the offline-tolerant mirror, so a remote hiccup should never crash onboarding. It is still
     // reported as a non-fatal (PRD §6.8): this write has no retry queue behind it, so a silent
-    // failure here means the profile never reaches Firestore at all.
+    // failure here means the profile never reaches the server at all.
     errorReporter.bestEffort { remoteDataSource.get(userId) }.getOrNull()?.let {
       userDao.upsert(it)
       return it

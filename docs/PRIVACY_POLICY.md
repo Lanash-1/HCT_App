@@ -2,7 +2,7 @@
 
 **Status:** Draft for review — not legal advice. Have this checked before publishing/hosting it or submitting to Play Console. Update the bracketed placeholders before use.
 
-**Last updated:** 2026-08-29
+**Last updated:** 2026-09-20
 
 ## Who this covers
 
@@ -12,14 +12,14 @@ This policy describes how Belay ("the app," "we," "our") handles information for
 
 | Data | Why | Where it lives |
 |---|---|---|
-| Email address and password (hashed) | Account creation and sign-in | Firebase Authentication |
-| Display name | Shown to your witness / the people you witness | Firebase Firestore |
-| Habit names, details, and daily check-in status | Core app function — this is what you and your witness track | Firebase Firestore, cached locally on your device |
-| Pairing code / pairing relationships | Connects a challenger with their witness | Firebase Firestore |
-| Cheer/nudge messages you send | Delivered to the person you're witnessing | Firebase Firestore |
-| Device push token (FCM) | Delivers notifications (sync updates, reminders, cheer/nudge) | Firebase Firestore (`users/{id}/private/push`), sent to Firebase Cloud Messaging |
-| The date you last opened the app | Lets a challenger see whether their witness is still looking in | Firebase Firestore |
-| Crash and error diagnostics | Fixing bugs | Firebase Crashlytics |
+| Email address and password (hashed) | Account creation and sign-in. We don't send confirmation emails; the address is only your login identifier | Supabase Auth |
+| Display name | Shown to your witness / the people you witness | Supabase (Postgres database) |
+| Habit names, details, and daily check-in status | Core app function — this is what you and your witness track | Supabase (Postgres database), cached locally on your device |
+| Pairing code / pairing relationships | Connects a challenger with their witness | Supabase (Postgres database) |
+| Cheer/nudge messages you send | Delivered to the person you're witnessing | Supabase (Postgres database) |
+| Device push token (FCM) | Delivers notifications (day complete, cheer/nudge, weekly recap) | Supabase (`push_tokens` table, readable only by your own account); the token is passed to Firebase Cloud Messaging to deliver each notification |
+| The date you last opened the app | Lets a challenger see whether their witness is still looking in | Supabase (Postgres database) |
+| Crash and error diagnostics | Fixing bugs | Sentry |
 
 We do not collect location data, contacts, photos (v1 has no photo-proof feature — see [ROADMAP.md](ROADMAP.md)), or browsing history.
 
@@ -34,9 +34,9 @@ We do not collect location data, contacts, photos (v1 has no photo-proof feature
 ## Third-party services
 
 Belay is built on:
-- **Firebase** (Authentication, Firestore, Cloud Functions) — sign-in, data storage, and server-side business logic.
-- **Firebase Cloud Messaging** — push notification delivery.
-- **Firebase Crashlytics** — crash and error diagnostics.
+- **Supabase** (Auth, Postgres database, Realtime, Edge Functions) — sign-in, data storage, live sync, and server-side business logic.
+- **Firebase Cloud Messaging** — push notification delivery only. Firebase receives your device's push token and the notification text; none of your habit data is stored there.
+- **Sentry** — crash and error diagnostics.
 
 Each of these processes data on our behalf under their own respective privacy/data-processing terms; we don't share your Belay data with them for any purpose beyond providing the app's functionality.
 
@@ -45,7 +45,7 @@ Each of these processes data on our behalf under their own respective privacy/da
 - Your data is retained for as long as your account is active.
 - You can delete your account and associated data in-app, from **Profile → Account → Delete account** (matches the in-app deletion path required by Play policy — see [PRD.md §6.3](PRD.md#6-v1-scope-beyond-the-original-design-proposed)). This removes your account, your challenges/habits/check-ins, and your pairing relationships.
 - If you are someone's witness, your identity is also removed from their challenge record when you delete your account.
-- Deletion from our database (Firestore) and your sign-in account (Firebase Authentication) happens immediately when you confirm the deletion — there's no separate backup or soft-delete window on our side. Crash/error diagnostics (Firebase Crashlytics) aren't linked to your deleted account, but persist for whatever retention period Firebase's own policies set for that service, outside our control.
+- Deletion from our database (Supabase Postgres) and your sign-in account (Supabase Auth) happens immediately when you confirm the deletion — deleting the sign-in account cascades through every table that references it, so there's no separate backup or soft-delete window on our side. Crash/error diagnostics (Sentry) aren't linked to your deleted account, but persist for whatever retention period Sentry's own policies set for that service, outside our control.
 
 ## Children's privacy
 
@@ -53,7 +53,7 @@ Belay is not directed at children under 13. We do not knowingly collect data fro
 
 ## Security
 
-Data in transit is encrypted (HTTPS/TLS). Passwords are hashed by Firebase Authentication, never stored or visible to us in plain text.
+Data in transit is encrypted (HTTPS/TLS). Passwords are hashed by Supabase Auth, never stored or visible to us in plain text. Access to your data in the database is enforced by per-row security rules tied to your signed-in account, so another user can only ever read what they are paired with you to see.
 
 ## Changes to this policy
 

@@ -12,7 +12,7 @@ import javax.inject.Inject
  *
  * Every path here is best-effort. A device with no Play Services, or one that's offline at
  * sign-in, simply doesn't get tray notifications — the app itself keeps working, since live state
- * comes from Firestore listeners rather than from push.
+ * comes from Supabase Realtime rather than from push.
  */
 interface PushTokenRepository {
   suspend fun register(userId: String)
