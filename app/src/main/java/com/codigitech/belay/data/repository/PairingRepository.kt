@@ -68,7 +68,7 @@ constructor(
         return PairingResult.NetworkError
       }
     val paired = pending.copy(toUserId = toUserId, status = "paired")
-    errorReporter.bestEffort { remoteDataSource.upsert(paired) }
+    errorReporter.bestEffort { remoteDataSource.markPaired(pending.pairingId, toUserId) }
     pairingDao.upsert(paired)
     return PairingResult.Success(paired)
   }

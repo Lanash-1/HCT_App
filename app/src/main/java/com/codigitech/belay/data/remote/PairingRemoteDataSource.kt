@@ -13,7 +13,16 @@ import kotlinx.serialization.Serializable
  * the source of truth `PairingRepository` reads/writes through.
  */
 interface PairingRemoteDataSource {
+  /** Creates (or re-sends) a pairing the caller initiated. */
   suspend fun upsert(pairing: PairingEntity)
+
+  /**
+   * Completes someone else's pending pairing as its witness. A plain UPDATE, deliberately not
+   * [upsert]: an INSERT … ON CONFLICT DO UPDATE is still checked against the insert policy
+   * (`from_user_id = auth.uid()`), which the witness can't satisfy — the row-level-security update
+   * policy is written for exactly this transition (supabase/migrations/…_pairing_completion.sql).
+   */
+  suspend fun markPaired(pairingId: String, toUserId: String)
 
   suspend fun findPendingByCode(pairCode: String): PairingEntity?
 
@@ -27,6 +36,18 @@ class SupabasePairingRemoteDataSource @Inject constructor(private val supabase: 
 
   override suspend fun upsert(pairing: PairingEntity) {
     supabase.from(TABLE).upsert(pairing.toRow())
+  }
+
+  override suspend fun markPaired(pairingId: String, toUserId: String) {
+    supabase.from(TABLE).update({
+      set("to_user_id", toUserId)
+      set("status", "paired")
+    }) {
+      filter {
+        eq("pairing_id", pairingId)
+        eq("status", "pending")
+      }
+    }
   }
 
   override suspend fun findPendingByCode(pairCode: String): PairingEntity? =

@@ -30,25 +30,34 @@ private class FakePairingDao : PairingDao {
 
 private class FakePairingRemoteDataSource(private val unreachable: Boolean = false) : PairingRemoteDataSource {
   val stored = mutableMapOf<String, PairingEntity>()
+  val upserted = mutableListOf<PairingEntity>()
+  val completed = mutableListOf<Pair<String, String>>()
 
   override suspend fun upsert(pairing: PairingEntity) {
-    if (unreachable) throw PairingFirestoreUnavailableException()
+    if (unreachable) throw PairingBackendUnavailableException()
+    upserted += pairing
     stored[pairing.pairingId] = pairing
   }
 
+  override suspend fun markPaired(pairingId: String, toUserId: String) {
+    if (unreachable) throw PairingBackendUnavailableException()
+    completed += pairingId to toUserId
+    stored[pairingId]?.let { stored[pairingId] = it.copy(toUserId = toUserId, status = "paired") }
+  }
+
   override suspend fun findPendingByCode(pairCode: String): PairingEntity? {
-    if (unreachable) throw PairingFirestoreUnavailableException()
+    if (unreachable) throw PairingBackendUnavailableException()
     return stored.values.firstOrNull { it.pairCode == pairCode && it.status == "pending" }
   }
 
   override suspend fun findPairedContacts(userId: String): List<PairingEntity> {
-    if (unreachable) throw PairingFirestoreUnavailableException()
+    if (unreachable) throw PairingBackendUnavailableException()
     return stored.values.filter { (it.fromUserId == userId || it.toUserId == userId) && it.status == "paired" }
   }
 }
 
-/** Stands in for `FirebaseFirestoreException: Failed to get document because the client is offline.` */
-private class PairingFirestoreUnavailableException : Exception()
+/** Stands in for a failed PostgREST call (offline, or a row-level-security rejection). */
+private class PairingBackendUnavailableException : Exception()
 
 class PairingRepositoryTest {
 
@@ -102,6 +111,21 @@ class PairingRepositoryTest {
   }
 
   @Test
+  fun `completing a pairing is an update of the existing row, never a re-insert`() = runTest {
+    // The witness is not the row's creator, so an upsert (INSERT … ON CONFLICT DO UPDATE) trips
+    // the pairings insert policy `from_user_id = auth.uid()` and is rejected — which is exactly
+    // what happened in the first live smoke test: "You're paired." on the phone, still pending on
+    // the server. Only a plain UPDATE fits the policy.
+    val remote = FakePairingRemoteDataSource()
+    remote.stored["p-1"] = PairingEntity("p-1", "7K42", "arun", null, "pending", 500L)
+
+    repository(FakePairingDao(), remote).completePairing("7K42", "bala")
+
+    assertEquals(listOf("p-1" to "bala"), remote.completed)
+    assertTrue("completion must not go through upsert", remote.upserted.isEmpty())
+  }
+
+  @Test
   fun `completing a pairing with an unknown code returns not found`() = runTest {
     val result = repository(FakePairingDao(), FakePairingRemoteDataSource()).completePairing(pairCode = "ZZZZ", toUserId = "user-2")
 
@@ -151,7 +175,7 @@ class PairingRepositoryTest {
   }
 
   @Test
-  fun `getPairedContactIds falls back to the local cache when Firestore is unreachable`() = runTest {
+  fun `getPairedContactIds falls back to the local cache when the backend is unreachable`() = runTest {
     val dao = FakePairingDao()
     dao.stored["p1"] = PairingEntity("p1", "AAAA", "user-1", "user-2", "paired", 0L)
 
@@ -166,6 +190,6 @@ class PairingRepositoryTest {
 
     repository(FakePairingDao(), remote).createPendingPairing(fromUserId = "user-1")
 
-    assertTrue(errorReporter.recorded.any { it is PairingFirestoreUnavailableException })
+    assertTrue(errorReporter.recorded.any { it is PairingBackendUnavailableException })
   }
 }

@@ -160,7 +160,7 @@ All eight tables have RLS enabled. `is_challenge_member(challenge_id)` and `is_c
 | `challenges` | challenger or witness | as challenger | challenger only; derived columns not grantable | — |
 | `habits` | challenge member | challenger of the challenge | challenger; derived columns not grantable | — |
 | `check_ins` | challenge member | challenger of the challenge | challenger of the challenge | — |
-| `pairings` | any signed-in user (needed to resolve a code) | as `from_user_id` | any signed-in user (the acceptor sets `to_user_id`) | — |
+| `pairings` | any signed-in user (needed to resolve a code) | as `from_user_id` | a `pending` row only, and only into `paired` with `to_user_id = auth.uid()` (`to_user_id`, `status` are the only updatable columns) — the client does this with a plain UPDATE, never an upsert, because an upsert is still checked against the insert policy | — |
 | `interactions` | challenge member | challenge member, as themselves | — | — |
 | `recaps` | challenge member | — (service role) | — | — |
 
