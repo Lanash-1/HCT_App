@@ -1,0 +1,6 @@
+node_modules/
+functions/*/shared/
+functions/*/fcm-service-account.json
+secrets/
+.catalyst/
+*.log

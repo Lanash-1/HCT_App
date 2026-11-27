@@ -38,12 +38,12 @@ data class ChallengeEntity(
   val durationDays: Int,
   val graceDaysTotal: Int,
   val graceDaysUsed: Int,
-  val perfectDays: Int, // running total for the whole challenge, written only by the day-rollover Edge Function
+  val perfectDays: Int, // running total for the whole challenge, written only by the day_rollover job
   val startDate: Long, // epoch day
   val status: String, // "active" | "completed" | "abandoned"
 )
 
-/** Mirrors DATA_MODEL.md `habits`. `currentStreak` is written only by the day-rollover Edge Function. */
+/** Mirrors DATA_MODEL.md `habits`. `currentStreak` is written only by the day_rollover job. */
 @Entity(
   tableName = "habits",
   foreignKeys = [

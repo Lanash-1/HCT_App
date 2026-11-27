@@ -1,28 +1,25 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.UserEntity
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Supabase-backed access to the `users` table (DATA_MODEL.md), keyed by the Supabase Auth user id. */
+/** Catalyst-backed access to the `users` table (DATA_MODEL.md), keyed by Belay's own user id (minted by the `auth` function). */
 interface UserRemoteDataSource {
   suspend fun get(userId: String): UserEntity?
 
   suspend fun upsert(user: UserEntity)
 }
 
-private const val TABLE = "users"
+class CatalystUserRemoteDataSource @Inject constructor(private val api: CatalystApi) : UserRemoteDataSource {
 
-class SupabaseUserRemoteDataSource @Inject constructor(private val supabase: SupabaseClient) : UserRemoteDataSource {
-
-  override suspend fun get(userId: String): UserEntity? =
-    supabase.from(TABLE).select { filter { eq("user_id", userId) } }.decodeSingleOrNull<UserRow>()?.toEntity()
+  override suspend fun get(userId: String): UserEntity? = api.fetch<UserRow?>("user.get", buildJsonObject { put("user_id", userId) })?.toEntity()
 
   override suspend fun upsert(user: UserEntity) {
-    supabase.from(TABLE).upsert(user.toRow())
+    api.call("user.upsert", buildJsonObject { put("user", user.toRow().toJson()) })
   }
 }
 

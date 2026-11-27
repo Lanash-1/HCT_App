@@ -9,11 +9,11 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Why the backend is refusing to serve the app (docs/TECH_STACK.md "Free-tier limits"). */
 enum class BackendOutage {
-  /** HTTP 402 — the Supabase project exceeded a free-tier quota and is restricted until it resets or is upgraded. */
+  /** HTTP 402 — the project exceeded a free-tier quota and is restricted until it resets or is upgraded. */
   OverQuota,
-  /** HTTP 540 — the Supabase project was paused (free projects pause after a week without activity). */
+  /** HTTP 540 — the project was paused. Supabase free-tier semantics; kept for Catalyst until its own quota/suspension responses are verified (docs/OPEN_DECISIONS.md). */
   Paused,
-  /** No `supabase.properties` for this flavor — a developer-machine state, never a shipped one. */
+  /** No `catalyst.properties` / Catalyst app_configuration file for this flavor — a developer-machine state, never a shipped one. */
   NotConfigured,
 }
 
@@ -24,7 +24,7 @@ sealed interface BackendStatus {
 }
 
 /**
- * Maps one HTTP status from Supabase onto an outage, or null for anything that means "the backend
+ * Maps one HTTP status from the backend onto an outage, or null for anything that means "the backend
  * is answering" — including auth and server errors, which are the app's or a request's problem
  * rather than the project being switched off.
  */
@@ -36,8 +36,8 @@ fun classifyBackendResponse(statusCode: Int): BackendOutage? =
   }
 
 /**
- * The one place the app learns whether Supabase is serving it. Fed by an interceptor on the
- * Supabase client's HTTP engine (di/BackendModule.kt), read by MainActivity to swap the whole nav
+ * The one place the app learns whether the backend is serving it. Fed by an interceptor on the
+ * one OkHttp client every backend call goes through (di/BackendModule.kt), read by MainActivity to swap the whole nav
  * graph for the blocking unavailable screen.
  */
 interface BackendHealth {

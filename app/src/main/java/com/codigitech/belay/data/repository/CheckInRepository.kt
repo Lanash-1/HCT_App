@@ -53,7 +53,7 @@ constructor(
     // Unlike ChallengeRepositoryImpl/PairingRepository's best-effort-and-forget pattern, a failure
     // here queues a real retry (WorkManager, gated on connectivity) instead of just dropping it.
     //
-    // The timeout matters as much as the try/catch: a Supabase write over a slow or half-dead
+    // The timeout matters as much as the try/catch: a backend write over a slow or half-dead
     // connection can sit in the HTTP client for a long time before it fails. Without a bound here,
     // "instant" optimistic UI would instead hang on the network.
     val remoteSucceeded = withTimeoutOrNull(REMOTE_WRITE_TIMEOUT_MILLIS) { runCatching { checkInRemoteDataSource.upsert(checkIn) } }

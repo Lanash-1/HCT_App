@@ -28,7 +28,7 @@ import com.codigitech.belay.ui.components.InlineError
 import com.codigitech.belay.ui.icons.BelayMarkTile
 
 /**
- * The whole-app blocking state for a Supabase project that is over its free-tier quota or paused
+ * The whole-app blocking state for a backend project that is over its free-tier quota or paused
  * (docs/TECH_STACK.md "Free-tier limits"). MainActivity shows this *instead of* the nav graph, so
  * there is nothing underneath to reach — deliberately, since every screen would fail anyway.
  */

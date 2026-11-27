@@ -1,8 +1,8 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.ChallengeEntity
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -10,9 +10,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Supabase-backed read/write path for the `challenges` table (DATA_MODEL.md) — lets a witness's
+ * Catalyst-backed read/write path for the `challenges` table (DATA_MODEL.md) — lets a witness's
  * device see a new challenge, and lets the challenger's own device pick up server-computed fields
- * (grace/perfect-days) written by the day-rollover Edge Function.
+ * (grace/perfect-days) written by the day_rollover job.
  */
 interface ChallengeRemoteDataSource {
   suspend fun upsert(challenge: ChallengeEntity)
@@ -26,39 +26,23 @@ interface ChallengeRemoteDataSource {
   fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>>
 }
 
-private const val TABLE = "challenges"
-
-class SupabaseChallengeRemoteDataSource
+class CatalystChallengeRemoteDataSource
 @Inject
-constructor(private val supabase: SupabaseClient, private val liveQuery: SupabaseLiveQuery) : ChallengeRemoteDataSource {
+constructor(private val api: CatalystApi, private val liveQuery: CatalystLiveQuery) : ChallengeRemoteDataSource {
 
   override suspend fun upsert(challenge: ChallengeEntity) {
-    supabase.from(TABLE).upsert(challenge.toWriteRow())
+    api.call("challenge.upsert", buildJsonObject { put("challenge", challenge.toWriteRow().toJson()) })
   }
 
   override fun observe(challengeId: String): Flow<ChallengeEntity?> =
-    liveQuery.observe(TABLE, "challenge_id", challengeId) {
-      supabase.from(TABLE).select { filter { eq("challenge_id", challengeId) } }.decodeSingleOrNull<ChallengeRow>()?.toEntity()
-    }
+    liveQuery.observe { api.fetch<ChallengeRow?>("challenge.get", buildJsonObject { put("challenge_id", challengeId) })?.toEntity() }
 
-  override fun observeForChallenger(userId: String): Flow<List<ChallengeEntity>> = observeActive("challenger_user_id", userId)
+  override fun observeForChallenger(userId: String): Flow<List<ChallengeEntity>> = observeActive("challenges.forChallenger", userId)
 
-  override fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>> = observeActive("witness_user_id", userId)
+  override fun observeWitnessed(userId: String): Flow<List<ChallengeEntity>> = observeActive("challenges.witnessed", userId)
 
-  private fun observeActive(column: String, userId: String): Flow<List<ChallengeEntity>> =
-    liveQuery
-      .observe(TABLE, column, userId) {
-        supabase
-          .from(TABLE)
-          .select {
-            filter {
-              eq(column, userId)
-              eq("status", "active")
-            }
-          }
-          .decodeList<ChallengeRow>()
-      }
-      .map { rows -> rows.map { it.toEntity() } }
+  private fun observeActive(op: String, userId: String): Flow<List<ChallengeEntity>> =
+    liveQuery.observe { api.fetch<List<ChallengeRow>>(op, buildJsonObject { put("user_id", userId) }) }.map { rows -> rows.map { it.toEntity() } }
 }
 
 @Serializable

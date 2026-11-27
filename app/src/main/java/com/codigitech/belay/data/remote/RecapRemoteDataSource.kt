@@ -1,8 +1,8 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.RecapEntity
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -12,24 +12,20 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * Read-only path for the `recaps` table (DATA_MODEL.md). Recaps are written only by the
- * weekly-recap Edge Function; the app mirrors them into Room so the Recap tab has something to
+ * weekly_recap job; the app mirrors them into Room so the Recap tab has something to
  * show — until this existed nothing ever put a recap on a device.
  */
 interface RecapRemoteDataSource {
   fun observeForChallenge(challengeId: String): Flow<List<RecapEntity>>
 }
 
-private const val TABLE = "recaps"
-
-class SupabaseRecapRemoteDataSource
+class CatalystRecapRemoteDataSource
 @Inject
-constructor(private val supabase: SupabaseClient, private val liveQuery: SupabaseLiveQuery) : RecapRemoteDataSource {
+constructor(private val api: CatalystApi, private val liveQuery: CatalystLiveQuery) : RecapRemoteDataSource {
 
   override fun observeForChallenge(challengeId: String): Flow<List<RecapEntity>> =
     liveQuery
-      .observe(TABLE, "challenge_id", challengeId) {
-        supabase.from(TABLE).select { filter { eq("challenge_id", challengeId) } }.decodeList<RecapRow>()
-      }
+      .observe { api.fetch<List<RecapRow>>("recaps.forChallenge", buildJsonObject { put("challenge_id", challengeId) }) }
       .map { rows -> rows.mapNotNull { it.toEntity() } }
 }
 

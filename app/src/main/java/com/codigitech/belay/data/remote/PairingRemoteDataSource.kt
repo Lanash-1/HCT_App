@@ -1,14 +1,14 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.PairingEntity
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Supabase-backed lookup for the `pairings` table (DATA_MODEL.md). A pairing is created by one
+ * Catalyst-backed lookup for the `pairings` table (DATA_MODEL.md). A pairing is created by one
  * device and completed by another, so it can never be resolved from local Room alone — this is
  * the source of truth `PairingRepository` reads/writes through.
  */
@@ -17,10 +17,9 @@ interface PairingRemoteDataSource {
   suspend fun upsert(pairing: PairingEntity)
 
   /**
-   * Completes someone else's pending pairing as its witness. A plain UPDATE, deliberately not
-   * [upsert]: an INSERT … ON CONFLICT DO UPDATE is still checked against the insert policy
-   * (`from_user_id = auth.uid()`), which the witness can't satisfy — the row-level-security update
-   * policy is written for exactly this transition (supabase/migrations/…_pairing_completion.sql).
+   * Completes someone else's pending pairing as its witness — the one write made by someone other
+   * than the row's creator, so it is its own op rather than [upsert]: the `api` function allows it
+   * only on a pending row, only with the caller as `to_user_id` (catalyst/shared/apiRules.js).
    */
   suspend fun markPaired(pairingId: String, toUserId: String)
 
@@ -30,53 +29,27 @@ interface PairingRemoteDataSource {
   suspend fun findPairedContacts(userId: String): List<PairingEntity>
 }
 
-private const val TABLE = "pairings"
-
-class SupabasePairingRemoteDataSource @Inject constructor(private val supabase: SupabaseClient) : PairingRemoteDataSource {
+class CatalystPairingRemoteDataSource @Inject constructor(private val api: CatalystApi) : PairingRemoteDataSource {
 
   override suspend fun upsert(pairing: PairingEntity) {
-    supabase.from(TABLE).upsert(pairing.toRow())
+    api.call("pairing.upsert", buildJsonObject { put("pairing", pairing.toRow().toJson()) })
   }
 
   override suspend fun markPaired(pairingId: String, toUserId: String) {
-    supabase.from(TABLE).update({
-      set("to_user_id", toUserId)
-      set("status", "paired")
-    }) {
-      filter {
-        eq("pairing_id", pairingId)
-        eq("status", "pending")
-      }
-    }
+    api.call(
+      "pairing.markPaired",
+      buildJsonObject {
+        put("pairing_id", pairingId)
+        put("to_user_id", toUserId)
+      },
+    )
   }
 
   override suspend fun findPendingByCode(pairCode: String): PairingEntity? =
-    supabase
-      .from(TABLE)
-      .select {
-        filter {
-          eq("pair_code", pairCode)
-          eq("status", "pending")
-        }
-        limit(1)
-      }
-      .decodeSingleOrNull<PairingRow>()
-      ?.toEntity()
+    api.fetch<PairingRow?>("pairing.findPendingByCode", buildJsonObject { put("pair_code", pairCode) })?.toEntity()
 
   override suspend fun findPairedContacts(userId: String): List<PairingEntity> =
-    supabase
-      .from(TABLE)
-      .select {
-        filter {
-          or {
-            eq("from_user_id", userId)
-            eq("to_user_id", userId)
-          }
-          eq("status", "paired")
-        }
-      }
-      .decodeList<PairingRow>()
-      .map { it.toEntity() }
+    api.fetch<List<PairingRow>>("pairing.pairedContacts", buildJsonObject { put("user_id", userId) }).map { it.toEntity() }
 }
 
 @Serializable

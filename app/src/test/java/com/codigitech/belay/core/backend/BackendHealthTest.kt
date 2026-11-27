@@ -6,9 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Supabase's free tier answers every request with 402 once a project is restricted for exceeding
- * its quota, and with 540 once a project has been paused (docs/TECH_STACK.md "Free-tier limits").
- * These are the two signals that flip the app into its full-screen unavailable state.
+ * Supabase's free tier answered every request with 402 once a project was restricted for exceeding
+ * its quota, and with 540 once a project had been paused (docs/TECH_STACK.md "Free-tier limits").
+ * These are the two signals that flip the app into its full-screen unavailable state; whether
+ * Catalyst uses the same codes is still to be verified (docs/OPEN_DECISIONS.md).
  */
 class BackendHealthTest {
 
@@ -44,7 +45,7 @@ class BackendHealthTest {
     val monitor = BackendHealthMonitor(probe = {})
     monitor.onHttpStatus(540)
 
-    // A 401 is still the backend answering — it's the app's session that is wrong, not Supabase.
+    // A 401 is still the backend answering — it's the app's session that is wrong, not the backend.
     monitor.onHttpStatus(401)
 
     assertEquals(BackendStatus.Available, monitor.status.value)

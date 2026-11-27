@@ -11,9 +11,14 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!--
+      allowBackup is false: the Catalyst OAuth refresh token lives in the app's private prefs
+      (data/remote/CatalystSession.kt) and must not travel to another device in a backup. Room is
+      only a cache of the backend, so nothing is lost by not backing up.
+    -->
     <application
         android:name=".BelayApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -28,7 +33,7 @@
           in-app back animation, and nothing overrides onBackPressed(). Saying "true" here makes
           the same behaviour hold on Android 13–15, where the default is still off.
         -->
-        <!-- Sentry is initialised in BelayApplication with the DSN from supabase.properties. -->
+        <!-- Sentry is initialised in BelayApplication with the DSN from catalyst.properties. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
 
         <activity

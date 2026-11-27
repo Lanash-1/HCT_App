@@ -2,7 +2,7 @@ package com.codigitech.belay.ui.backendunavailable
 
 import com.codigitech.belay.core.backend.BackendOutage
 
-/** Copy for the full-screen state shown while Supabase refuses to serve the app (docs/TECH_STACK.md "Free-tier limits"). */
+/** Copy for the full-screen state shown while the backend refuses to serve the app (docs/TECH_STACK.md "Free-tier limits"). */
 object BackendUnavailableCopy {
   const val EYEBROW = "Belay"
   const val TITLE = "Belay is taking a break"
@@ -14,7 +14,7 @@ object BackendUnavailableCopy {
       BackendOutage.Paused ->
         "Belay's server has been paused after a quiet spell. It usually comes back within a few minutes of being woken up — please try again shortly."
       BackendOutage.NotConfigured ->
-        "This build has no backend configured. Add supabase.properties for this flavor (see docs/SUPABASE_SETUP.md) and rebuild."
+        "This build has no backend configured. Add catalyst.properties and the Catalyst app_configuration file for this flavor (see docs/CATALYST_SETUP.md) and rebuild."
     }
 
   const val RETRY = "Try again"

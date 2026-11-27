@@ -56,7 +56,7 @@ private class FakePairingRemoteDataSource(private val unreachable: Boolean = fal
   }
 }
 
-/** Stands in for a failed PostgREST call (offline, or a row-level-security rejection). */
+/** Stands in for a failed `api` call (offline, or an access-rule rejection). */
 private class PairingBackendUnavailableException : Exception()
 
 class PairingRepositoryTest {

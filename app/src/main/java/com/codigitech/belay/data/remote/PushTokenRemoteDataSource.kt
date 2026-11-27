@@ -1,7 +1,7 @@
 package com.codigitech.belay.data.remote
 
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -10,9 +10,8 @@ import kotlinx.serialization.Serializable
  * This device's FCM registration tokens (docs/DATA_MODEL.md `push_tokens`).
  *
  * Deliberately not a column on `users`: that row is readable by any signed-in user (a witness
- * needs to resolve a challenger's display name), and row-level security can't hide one column —
- * so a token stored there would be readable by everyone. `push_tokens` is owner-only, and the
- * `notify` Edge Function reads it with the service role.
+ * needs to resolve a challenger's display name), so a token stored there would be readable by
+ * everyone. `push_tokens` is never returned by any `api` op; only the server-side push code reads it.
  */
 interface PushTokenRemoteDataSource {
   suspend fun addPushToken(userId: String, token: String)
@@ -20,23 +19,22 @@ interface PushTokenRemoteDataSource {
   suspend fun removePushToken(userId: String, token: String)
 }
 
-private const val TABLE = "push_tokens"
+class CatalystPushTokenRemoteDataSource @Inject constructor(private val api: CatalystApi) : PushTokenRemoteDataSource {
 
-class SupabasePushTokenRemoteDataSource @Inject constructor(private val supabase: SupabaseClient) : PushTokenRemoteDataSource {
-
-  // One row per (user, token) with a composite primary key, so two devices registering at once
-  // can't clobber each other — the equivalent of Firestore's arrayUnion.
+  // One row per token (the column is unique), so two devices registering at once can't clobber
+  // each other, and a token that moves to a new account on the same device is re-pointed.
   override suspend fun addPushToken(userId: String, token: String) {
-    supabase.from(TABLE).upsert(PushTokenRow(userId = userId, token = token)) { ignoreDuplicates = true }
+    api.call("pushToken.add", buildJsonObject {
+      put("user_id", userId)
+      put("token", token)
+    })
   }
 
   override suspend fun removePushToken(userId: String, token: String) {
-    supabase.from(TABLE).delete {
-      filter {
-        eq("user_id", userId)
-        eq("token", token)
-      }
-    }
+    api.call("pushToken.remove", buildJsonObject {
+      put("user_id", userId)
+      put("token", token)
+    })
   }
 }
 

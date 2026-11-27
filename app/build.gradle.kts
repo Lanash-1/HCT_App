@@ -19,20 +19,24 @@ if (hasGoogleServicesConfig) {
   apply(plugin = "com.google.gms.google-services")
 }
 
-// Supabase + Sentry config per environment (docs/TECH_STACK.md §9b, docs/SUPABASE_SETUP.md):
-// `app/src/<flavor>/supabase.properties`, gitignored, with a checked-in `.example`. A missing file
-// still builds — the app then shows its "backend not configured" state instead of crashing.
+// Catalyst + Sentry config per environment (docs/TECH_STACK.md §9b, docs/CATALYST_SETUP.md):
+// `app/src/<flavor>/catalyst.properties` (functions URL, Sentry DSN) and the console's
+// `app/src/<flavor>/assets/app_configuration_<environment>.properties` (OAuth client), both
+// gitignored, with checked-in `.example` templates. A missing file still builds — the app then
+// shows its "backend not configured" state instead of crashing.
 fun backendProperties(flavor: String): Properties =
   Properties().apply {
-    val propertiesFile = file("src/$flavor/supabase.properties")
+    val propertiesFile = file("src/$flavor/catalyst.properties")
     if (propertiesFile.exists()) propertiesFile.inputStream().use { load(it) }
   }
 
-fun com.android.build.api.dsl.VariantDimension.backendConfig(flavor: String) {
+fun com.android.build.api.dsl.VariantDimension.backendConfig(flavor: String, catalystEnvironment: String) {
   val properties = backendProperties(flavor)
-  fun quoted(key: String) = "\"${properties.getProperty(key, "").trim()}\""
-  buildConfigField("String", "SUPABASE_URL", quoted("SUPABASE_URL"))
-  buildConfigField("String", "SUPABASE_ANON_KEY", quoted("SUPABASE_ANON_KEY"))
+  fun quoted(key: String) = "\"${properties.getProperty(key, "").trim().trimEnd('/')}\""
+  val sdkConfig = file("src/$flavor/assets/app_configuration_${catalystEnvironment.lowercase()}.properties")
+  buildConfigField("String", "CATALYST_FUNCTIONS_URL", quoted("CATALYST_FUNCTIONS_URL"))
+  buildConfigField("String", "CATALYST_ENVIRONMENT", "\"$catalystEnvironment\"")
+  buildConfigField("boolean", "CATALYST_AUTH_CONFIGURED", sdkConfig.exists().toString())
   buildConfigField("String", "SENTRY_DSN", quoted("SENTRY_DSN"))
 }
 
@@ -55,11 +59,11 @@ android {
         create("dev") {
             dimension = "env"
             versionNameSuffix = "-dev"
-            backendConfig("dev")
+            backendConfig("dev", catalystEnvironment = "DEVELOPMENT")
         }
         create("prod") {
             dimension = "env"
-            backendConfig("prod")
+            backendConfig("prod", catalystEnvironment = "PRODUCTION")
         }
     }
 
@@ -141,14 +145,12 @@ dependencies {
   ksp(libs.hilt.android.compiler)
   implementation(libs.androidx.hilt.navigation.compose)
 
-  // Backend: Supabase (Auth, Postgres via PostgREST, Realtime, Edge Functions) — docs/TECH_STACK.md §3
-  implementation(platform(libs.supabase.bom))
-  implementation(libs.supabase.auth)
-  implementation(libs.supabase.postgrest)
-  implementation(libs.supabase.realtime)
-  implementation(libs.supabase.functions)
-  // Ktor engine for supabase-kt; OkHttp so BackendHealth can intercept every response (di/BackendModule.kt)
-  implementation(libs.ktor.client.okhttp)
+  // Backend: Zoho Catalyst, over plain HTTPS — the `auth`/`api` functions and the project's Zoho
+  // Accounts portal for the session. One OkHttp client, so BackendHealth sees every response
+  // (docs/TECH_STACK.md §3). No Catalyst SDK: see data/remote/CatalystSession.kt for why.
+  implementation(libs.okhttp)
+  // Foreground events drive the sync signal that replaces Realtime (data/remote/CatalystLiveQuery.kt)
+  implementation(libs.androidx.lifecycle.process)
   implementation(libs.kotlinx.serialization.json)
 
   // Push delivery only: FCM is the one Firebase service left (docs/TECH_STACK.md §6)

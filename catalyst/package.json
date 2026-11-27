@@ -1,0 +1,10 @@
+{
+  "name": "belay-catalyst",
+  "private": true,
+  "description": "Belay backend on Zoho Catalyst — see docs/CATALYST_SETUP.md",
+  "scripts": {
+    "test": "node --test shared/",
+    "sync": "scripts/sync-shared.sh",
+    "deploy": "scripts/sync-shared.sh && catalyst deploy --only functions"
+  }
+}

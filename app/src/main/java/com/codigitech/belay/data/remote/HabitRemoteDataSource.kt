@@ -1,8 +1,8 @@
 package com.codigitech.belay.data.remote
 
 import com.codigitech.belay.data.local.entity.HabitEntity
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -10,9 +10,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Supabase-backed read/write path for the `habits` table (DATA_MODEL.md) — the read side lets a
+ * Catalyst-backed read/write path for the `habits` table (DATA_MODEL.md) — the read side lets a
  * device pick up server-computed fields (current_streak, streak_broken_at) written by the
- * day-rollover Edge Function.
+ * day_rollover job.
  */
 interface HabitRemoteDataSource {
   suspend fun upsertAll(habits: List<HabitEntity>)
@@ -20,22 +20,18 @@ interface HabitRemoteDataSource {
   fun observeForChallenge(challengeId: String): Flow<List<HabitEntity>>
 }
 
-private const val TABLE = "habits"
-
-class SupabaseHabitRemoteDataSource
+class CatalystHabitRemoteDataSource
 @Inject
-constructor(private val supabase: SupabaseClient, private val liveQuery: SupabaseLiveQuery) : HabitRemoteDataSource {
+constructor(private val api: CatalystApi, private val liveQuery: CatalystLiveQuery) : HabitRemoteDataSource {
 
   override suspend fun upsertAll(habits: List<HabitEntity>) {
     if (habits.isEmpty()) return
-    supabase.from(TABLE).upsert(habits.map { it.toWriteRow() })
+    api.call("habits.upsertAll", buildJsonObject { put("habits", habits.map { it.toWriteRow() }.toJson()) })
   }
 
   override fun observeForChallenge(challengeId: String): Flow<List<HabitEntity>> =
     liveQuery
-      .observe(TABLE, "challenge_id", challengeId) {
-        supabase.from(TABLE).select { filter { eq("challenge_id", challengeId) } }.decodeList<HabitRow>()
-      }
+      .observe { api.fetch<List<HabitRow>>("habits.forChallenge", buildJsonObject { put("challenge_id", challengeId) }) }
       .map { rows -> rows.map { it.toEntity() } }
 }
 

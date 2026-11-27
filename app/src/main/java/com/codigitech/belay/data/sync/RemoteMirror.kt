@@ -31,11 +31,11 @@ import kotlinx.coroutines.launch
  * reinstalled lost a challenge that was sitting on the server the whole time.
  *
  * Scoped to what the screens actually read — challenges, their habits, their check-ins, their
- * cheers/nudges, and the weekly recaps the `weekly-recap` Edge Function writes for them.
+ * cheers/nudges, and the weekly recaps the `weekly_recap` job writes for them.
  */
 interface RemoteMirror {
   /**
-   * Keeps Room in step with Supabase for [userId] for as long as this is collected. Never
+   * Keeps Room in step with the backend for [userId] for as long as this is collected. Never
    * returns — cancel the caller's scope to stop, which also closes every Realtime subscription.
    */
   suspend fun mirrorForUser(userId: String)

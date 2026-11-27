@@ -1,0 +1,12 @@
+{
+  "functions": {
+    "targets": [
+      "auth",
+      "api",
+      "day_rollover",
+      "weekly_recap"
+    ],
+    "ignore": [],
+    "source": "functions"
+  }
+}

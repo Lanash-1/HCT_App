@@ -17,18 +17,18 @@ import com.codigitech.belay.data.sync.WorkManagerCheckInSyncScheduler
 import com.codigitech.belay.data.repository.HabitRepository
 import com.codigitech.belay.data.repository.HabitRepositoryImpl
 import com.codigitech.belay.data.repository.InteractionRepository
-import com.codigitech.belay.data.remote.SupabaseInteractionRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystInteractionRemoteDataSource
 import com.codigitech.belay.data.remote.InteractionRemoteDataSource
 import com.codigitech.belay.data.repository.InteractionRepositoryImpl
 import com.codigitech.belay.data.sync.RemoteMirror
 import com.codigitech.belay.data.sync.RemoteMirrorImpl
 import com.codigitech.belay.data.remote.ChallengeRemoteDataSource
 import com.codigitech.belay.data.remote.CheckInRemoteDataSource
-import com.codigitech.belay.data.remote.SupabaseChallengeRemoteDataSource
-import com.codigitech.belay.data.remote.SupabaseCheckInRemoteDataSource
-import com.codigitech.belay.data.remote.SupabaseHabitRemoteDataSource
-import com.codigitech.belay.data.remote.SupabasePairingRemoteDataSource
-import com.codigitech.belay.data.remote.SupabaseUserRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystChallengeRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystCheckInRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystHabitRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystPairingRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystUserRemoteDataSource
 import com.codigitech.belay.data.remote.HabitRemoteDataSource
 import com.codigitech.belay.data.remote.PairingRemoteDataSource
 import com.codigitech.belay.data.remote.PushTokenRemoteDataSource
@@ -37,9 +37,9 @@ import com.codigitech.belay.data.media.AndroidRecapCardStore
 import com.codigitech.belay.data.media.RecapCardStore
 import com.codigitech.belay.data.notification.FirebaseMessagingPushService
 import com.codigitech.belay.data.notification.PushNotificationService
-import com.codigitech.belay.data.remote.SupabasePushTokenRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystPushTokenRemoteDataSource
 import com.codigitech.belay.data.remote.RecapRemoteDataSource
-import com.codigitech.belay.data.remote.SupabaseRecapRemoteDataSource
+import com.codigitech.belay.data.remote.CatalystRecapRemoteDataSource
 import com.codigitech.belay.data.repository.PairingRepository
 import com.codigitech.belay.data.repository.PushTokenRepository
 import com.codigitech.belay.data.repository.PushTokenRepositoryImpl
@@ -62,33 +62,33 @@ import javax.inject.Singleton
 abstract class RepositoryModule {
   @Binds abstract fun bindPairingRepository(impl: PairingRepositoryImpl): PairingRepository
 
-  @Binds abstract fun bindPairingRemoteDataSource(impl: SupabasePairingRemoteDataSource): PairingRemoteDataSource
+  @Binds abstract fun bindPairingRemoteDataSource(impl: CatalystPairingRemoteDataSource): PairingRemoteDataSource
 
   @Binds abstract fun bindUserRepository(impl: UserRepositoryImpl): UserRepository
 
-  @Binds abstract fun bindUserRemoteDataSource(impl: SupabaseUserRemoteDataSource): UserRemoteDataSource
+  @Binds abstract fun bindUserRemoteDataSource(impl: CatalystUserRemoteDataSource): UserRemoteDataSource
 
   @Binds abstract fun bindChallengeRepository(impl: ChallengeRepositoryImpl): ChallengeRepository
 
-  @Binds abstract fun bindChallengeRemoteDataSource(impl: SupabaseChallengeRemoteDataSource): ChallengeRemoteDataSource
+  @Binds abstract fun bindChallengeRemoteDataSource(impl: CatalystChallengeRemoteDataSource): ChallengeRemoteDataSource
 
   @Binds abstract fun bindInteractionRepository(impl: InteractionRepositoryImpl): InteractionRepository
 
-  @Binds abstract fun bindInteractionRemoteDataSource(impl: SupabaseInteractionRemoteDataSource): InteractionRemoteDataSource
+  @Binds abstract fun bindInteractionRemoteDataSource(impl: CatalystInteractionRemoteDataSource): InteractionRemoteDataSource
 
   @Binds abstract fun bindRemoteMirror(impl: RemoteMirrorImpl): RemoteMirror
 
   @Binds abstract fun bindHabitRepository(impl: HabitRepositoryImpl): HabitRepository
 
-  @Binds abstract fun bindHabitRemoteDataSource(impl: SupabaseHabitRemoteDataSource): HabitRemoteDataSource
+  @Binds abstract fun bindHabitRemoteDataSource(impl: CatalystHabitRemoteDataSource): HabitRemoteDataSource
 
   @Binds abstract fun bindRecapRepository(impl: RecapRepositoryImpl): RecapRepository
 
-  @Binds abstract fun bindRecapRemoteDataSource(impl: SupabaseRecapRemoteDataSource): RecapRemoteDataSource
+  @Binds abstract fun bindRecapRemoteDataSource(impl: CatalystRecapRemoteDataSource): RecapRemoteDataSource
 
   @Binds abstract fun bindCheckInRepository(impl: CheckInRepositoryImpl): CheckInRepository
 
-  @Binds abstract fun bindCheckInRemoteDataSource(impl: SupabaseCheckInRemoteDataSource): CheckInRemoteDataSource
+  @Binds abstract fun bindCheckInRemoteDataSource(impl: CatalystCheckInRemoteDataSource): CheckInRemoteDataSource
 
   @Binds abstract fun bindClock(impl: SystemBelayClock): BelayClock
 
@@ -104,7 +104,7 @@ abstract class RepositoryModule {
 
   @Binds abstract fun bindPushTokenRepository(impl: PushTokenRepositoryImpl): PushTokenRepository
 
-  @Binds abstract fun bindPushTokenRemoteDataSource(impl: SupabasePushTokenRemoteDataSource): PushTokenRemoteDataSource
+  @Binds abstract fun bindPushTokenRemoteDataSource(impl: CatalystPushTokenRemoteDataSource): PushTokenRemoteDataSource
 
   @Binds abstract fun bindPushNotificationService(impl: FirebaseMessagingPushService): PushNotificationService
 

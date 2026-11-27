@@ -31,7 +31,7 @@ interface InteractionRepository {
      * because the compose dialog counts down against it, and the UI has no business importing an
      * `Impl` (see CLAUDE.md — every backend touchpoint sits behind a wrapper interface).
      *
-     * Mirrored by the CHECK constraint on `interactions.message` (supabase/migrations); the server
+     * Mirrored server-side by catalyst/shared/apiRules.js; the server
      * is the authority, this just stops the user typing past it.
      */
     const val MAX_MESSAGE_LENGTH = 140

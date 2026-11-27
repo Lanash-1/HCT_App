@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 interface HabitRepository {
   fun observeForChallenge(challengeId: String): Flow<List<HabitEntity>>
 
-  /** Applies a streak value pushed down from the day-rollover Edge Function — never computed and pushed up locally. */
+  /** Applies a streak value pushed down from the day_rollover job — never computed and pushed up locally. */
   suspend fun updateStreak(habit: HabitEntity, newStreak: Int)
 }
 

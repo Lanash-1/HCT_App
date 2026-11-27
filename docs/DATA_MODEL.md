@@ -1,175 +1,196 @@
-# Belay — Data Model (Postgres on Supabase)
+# Belay — Data Model (Catalyst Data Store)
 
-**Status:** Implemented — the source of truth is [`supabase/migrations/20260920000000_init.sql`](../supabase/migrations/20260920000000_init.sql); this document explains it. If the two disagree, the migration wins and this file needs fixing.
+**Status:** Implemented. The tables themselves live in the Catalyst console (Data Store has no migration files); the code that defines what a client may write and what it reads back is [`catalyst/shared/apiRules.js`](../catalyst/shared/apiRules.js) (validation and access rules) and [`catalyst/shared/rows.js`](../catalyst/shared/rows.js) (row → wire JSON). This document explains both. If the console, the code and this file disagree, the code wins and the other two need fixing.
 
-This is a plain relational schema in the `public` schema of a Supabase Postgres database: eight tables, real foreign keys, and **row-level security (RLS)** policies doing what `firestore.rules` used to do. Because the app was still unpublished when the backend moved from Firestore (2026-09-20), there was nothing to migrate — one migration file *is* the data model.
+Nine tables in the Development environment of the Catalyst project `Belay` (India data centre). The Data Store is relational but deliberately thin: **single-column unique constraints only, no foreign keys or cascades, no row-level security, no `CHECK` constraints**. Every rule the Postgres schema used to enforce is now enforced by the `api` function ([TECH_STACK.md §3](TECH_STACK.md#what-the-api-function-enforces)). Because the app was still unpublished when the backend moved from Supabase (2026-11-27), there was nothing to migrate.
 
-(Originally written against Zoho Catalyst Data Store, then re-labelled for Firestore, hence the always-relational shape — which is now simply what it is. See [TECH_STACK.md §3](TECH_STACK.md#3-backend-supabase) for the history.)
+(Originally written against Zoho Catalyst Data Store, then re-labelled for Firestore, then Postgres on Supabase, and now Catalyst again — hence the always-relational shape. See [TECH_STACK.md §3](TECH_STACK.md#3-backend-zoho-catalyst) for the history.)
 
 ## Conventions the client depends on
 
-- **Column names are snake_case** and are exactly the JSON keys the Android client serialises (`app/.../data/remote/Supabase*RemoteDataSource.kt`).
-- **Ids are UUIDs minted on the device** (`core/IdGenerator.kt`), never generated server-side — so an offline write and its later retry are the same row. The only exception is `recaps.recap_id`, which the server generates because only the server writes recaps. User ids are the Supabase Auth UUIDs.
-- **Timestamps and epoch days are `bigint`**, held exactly as the Room entities hold them: `*_at` columns are millisecond epochs, `challenges.start_date` and `users.last_seen_at` are epoch *days*. Calendar dates the backend has to query by (`check_ins.date`, `interactions.date`, `habits.streak_broken_at`, `recaps.week_start`/`week_end`) are real `date` columns; the client sends and receives them as ISO `yyyy-MM-dd`.
-- **Anonymous callers have no access at all** — every grant is to the `authenticated` role; the service role (used only by Edge Functions) bypasses RLS.
-- **Clients never delete rows** (no `DELETE` grant, except on their own `push_tokens`). Account deletion is the `delete-account` Edge Function calling `auth.admin.deleteUser`, and the foreign keys' `on delete` behaviour does the rest.
+- **Column names are snake_case** and are exactly the JSON keys the Android client serialises (`app/.../data/remote/*RemoteDataSource.kt`). Two exceptions inside the store: `date` and `type` are **reserved column names** in Catalyst, so the columns are `check_ins.day`, `interactions.day` and `interactions.interaction_type` — `rows.js` renames them back, so the **wire format still says `date` and `type`**, unchanged from Supabase.
+- **Ids are UUIDs minted on the device** (`core/IdGenerator.kt`), never generated server-side — so an offline write and its later retry are the same row. Exceptions: `recaps.recap_id` (minted by `weekly_recap`, the only writer) and `users.user_id`/`credentials.user_id` (minted by the `auth` function at sign-up). User ids are **Belay's own UUIDs**, not Catalyst user ids.
+- **Timestamps and epoch days are numbers**, held exactly as the Room entities hold them: `*_at` columns are millisecond epochs, `challenges.start_date` and `users.last_seen_at` are epoch *days*. **Calendar dates are varchar `yyyy-MM-dd`** (`check_ins.day`, `interactions.day`, `habits.streak_broken_at`, `recaps.week_start`/`week_end`); ISO strings sort and compare correctly, which is all ZCQL needs.
+- **ZCQL returns numbers and booleans as strings**; `rows.js` converts them back (and applies `0` defaults for counters) before anything reaches the client.
+- **Composite uniqueness uses a synthetic unique column**, because the Data Store only has single-column unique: `check_ins.habit_day` (`"<habit_id>|<day>"`) and `recaps.challenge_week` (`"<challenge_id>|<week_start>"`). Both are set server-side and hidden from the wire.
+- **Every row also has Catalyst's system columns** `ROWID`, `CREATORID`, `CREATEDTIME`, `MODIFIEDTIME`. The backend uses `ROWID` to update/delete; `rows.js` strips all four from responses.
+- **The App User role has no permission on any table** — no select, insert, update or delete. Clients never touch the Data Store; every read and write is an `api` op run with admin scope after `apiRules.js` has checked it.
+- **Clients never delete rows directly.** The only client-triggered deletes are `pushToken.remove` (own tokens) and `account.delete` (§[Account deletion](#account-deletion)).
 
 ## Tables
 
 ### `users`
-The signed-in user's profile. One row per auth user; `user_id` is the Supabase Auth UUID.
+The signed-in user's profile. One row per account; `user_id` is Belay's UUID.
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | `uuid` PK, FK → `auth.users(id)` **on delete cascade** | see [TECH_STACK.md §10](TECH_STACK.md#10-auth) |
-| `display_name` | `text` not null | |
-| `pair_code` | `text` not null | a stable personal code generated at profile creation (shown on Profile); not the code actually exchanged for a specific pairing — see `pairings.pair_code` |
-| `default_mode` | `text` not null, check in (`challenger`,`witness`) | last-used mode, restored on app open |
-| `theme_pref` | `text` not null, check in (`light`,`dark`,`system`) | |
-| `notif_daily_reminder_time` | `text` (HH:mm), nullable | |
-| `notif_allow_nudge` | `boolean` not null default true | "let X nudge me" toggle — enforced server-side in the `notify` Edge Function |
-| `created_at` | `bigint` (epoch ms) not null | |
-| `last_seen_at` | `bigint` (epoch day), nullable | last app open — what a challenger's "your witness hasn't looked in for N days" state is measured from (PRD §6.7); null until their first open |
+| `user_id` | varchar, unique | Belay's UUID, minted by `auth` — see [TECH_STACK.md §10](TECH_STACK.md#10-auth) |
+| `display_name` | varchar, required | |
+| `pair_code` | varchar, required | a stable personal code generated at profile creation (shown on Profile); not the code actually exchanged for a specific pairing — see `pairings.pair_code` |
+| `default_mode` | varchar, one of `challenger`,`witness` | last-used mode, restored on app open |
+| `theme_pref` | varchar, one of `light`,`dark`,`system` | |
+| `notif_daily_reminder_time` | varchar (HH:mm), nullable | |
+| `notif_allow_nudge` | boolean, default true | "let X nudge me" toggle — enforced server-side when a nudge push is routed (`shared/pushRouting.js`) |
+| `created_at` | number (epoch ms) | |
+| `last_seen_at` | number (epoch day), nullable | last app open — what a challenger's "your witness hasn't looked in for N days" state is measured from (PRD §6.7); null until their first open |
+
+### `credentials`
+Belay's own password store — new with Catalyst, because Belay (not the platform) owns email + password. **Never returned by any op**, and like every table, unreadable by the App User role.
+
+| Column | Type | Notes |
+|---|---|---|
+| `email` | varchar, unique | lower-cased login identifier |
+| `user_id` | varchar, unique | Belay's UUID; the `api` function maps the session's `email_id` to this |
+| `password_hash` | varchar | `scrypt$N$r$p$<hex>` (Node `crypto.scrypt`, N = 16384) |
+| `salt` | varchar | per-account random salt |
+| `failed_attempts` | number | consecutive wrong passwords |
+| `locked_until` | number (epoch ms), nullable | set after **5** wrong passwords, for **15 minutes**; login answers 429 `LOCKED` until then |
 
 ### `push_tokens`
-FCM device registration tokens. A separate table rather than a column on `users` because the profile row is readable by every signed-in user (a witness resolves a challenger's display name from it) and RLS cannot hide a single column — so tokens live where only their owner (and the service role) can read them. Written by the client on sign-in, pruned by the `notify` Edge Function when FCM reports a token as unregistered.
+FCM device registration tokens. A separate table rather than a column on `users` because the profile is readable by every signed-in user (a witness resolves a challenger's display name from it), so tokens live where no op ever returns them. Written by the client on sign-in (`pushToken.add`), pruned by `shared/push.js` when FCM reports a token as unregistered.
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | `uuid` not null, FK → `auth.users(id)` **on delete cascade** | |
-| `token` | `text` not null | |
-| `created_at` | `timestamptz` not null default now() | |
-| | PK (`user_id`, `token`) | one row per signed-in device |
+| `user_id` | varchar | owner |
+| `token` | varchar, unique | a token that moves to a new account on the same device is re-pointed rather than duplicated — one row per device |
 
 ### `challenges`
 | Column | Type | Notes |
 |---|---|---|
-| `challenge_id` | `uuid` PK | |
-| `challenger_user_id` | `uuid` not null, FK → `auth.users(id)` **on delete cascade** | deleting the challenger deletes the challenge and everything under it |
-| `witness_user_id` | `uuid` nullable, FK → `auth.users(id)` **on delete set null** | null before anyone accepts, and set back to null if the witness deletes their account (PRD §6.7) — the challenge keeps running |
-| `title` | `text` not null | e.g. "Morning reset" |
-| `duration_days` | `integer` not null, check in (7, 21, 30, 66) | |
-| `grace_days_total` | `integer` not null, check 0–3 | set at creation |
-| `grace_days_used` | `integer` not null default 0 | **service-role-only** — written by `day-rollover` |
-| `perfect_days` | `integer` not null default 0 | **service-role-only** — running total for the whole challenge (PRD §4.3 "perfect days belong to the challenge"), incremented by `day-rollover` |
-| `start_date` | `bigint` (epoch day) not null | |
-| `status` | `text` not null, check in (`active`,`completed`,`abandoned`) | |
+| `challenge_id` | varchar, unique | |
+| `challenger_user_id` | varchar | deleting the challenger's account deletes the challenge and everything under it |
+| `witness_user_id` | varchar, nullable | null before anyone accepts, and set back to null if the witness deletes their account (PRD §6.7) — the challenge keeps running |
+| `title` | varchar | e.g. "Morning reset" |
+| `duration_days` | number, one of 7, 21, 30, 66 | |
+| `grace_days_total` | number, 0–3 | set at creation |
+| `grace_days_used` | number, default 0 | **server-only** — written by `day_rollover` |
+| `perfect_days` | number, default 0 | **server-only** — running total for the whole challenge (PRD §4.3 "perfect days belong to the challenge"), incremented by `day_rollover` |
+| `start_date` | number (epoch day) | |
+| `status` | varchar, one of `active`,`completed`,`abandoned` | |
 
-Indexes: `(challenger_user_id, status)`, `(witness_user_id, status)` — the two queries `RemoteMirror` runs on sign-in.
+Queried by `challenger_user_id` and by `witness_user_id` (with `status = 'active'`) — the two queries `RemoteMirror` runs on sign-in.
 
 ### `habits`
 | Column | Type | Notes |
 |---|---|---|
-| `habit_id` | `uuid` PK | |
-| `challenge_id` | `uuid` not null, FK → `challenges` **on delete cascade** | |
-| `name` | `text` not null | e.g. "Run 3 km" |
-| `detail` | `text`, nullable | e.g. "before 8 am" |
-| `icon` | `text`, nullable | short glyph/initial per design |
-| `reminder_time` | `text` (HH:mm), nullable | per-habit reminder — PRD §6.1; scheduled locally, never server-pushed |
-| `sort_order` | `integer` not null default 0 | max 5 habits per challenge, enforced by `ChallengeRepository` at write time |
-| `current_streak` | `integer` not null default 0 | **service-role-only** — recalculated nightly by `day-rollover` |
-| `streak_broken_at` | `date`, nullable | **service-role-only** — set by `day-rollover` only on the day this habit's streak was reset by grace exhaustion (PRD §6.2); cleared on every later rollover that doesn't re-break it |
-
-Index: `(challenge_id)`.
+| `habit_id` | varchar, unique | |
+| `challenge_id` | varchar | |
+| `name` | varchar | e.g. "Run 3 km" |
+| `detail` | varchar, nullable | e.g. "before 8 am" |
+| `icon` | varchar, nullable | short glyph/initial per design |
+| `reminder_time` | varchar (HH:mm), nullable | per-habit reminder — PRD §6.1; scheduled locally, never server-pushed |
+| `sort_order` | number, default 0 | max 5 habits per challenge, enforced by `ChallengeRepository` and again by `habits.upsertAll` |
+| `current_streak` | number, default 0 | **server-only** — recalculated nightly by `day_rollover` |
+| `streak_broken_at` | varchar `yyyy-MM-dd`, nullable | **server-only** — set by `day_rollover` only on the day this habit's streak was reset by grace exhaustion (PRD §6.2); cleared on every later rollover that doesn't re-break it |
 
 ### `check_ins`
 One row per habit per day.
 
 | Column | Type | Notes |
 |---|---|---|
-| `check_in_id` | `uuid` PK | |
-| `habit_id` | `uuid` not null, FK → `habits` **on delete cascade** | |
-| `challenge_id` | `uuid` not null, FK → `challenges` **on delete cascade** | denormalized for query-by-day |
-| `date` | `date` not null | |
-| `done` | `boolean` not null default false | |
-| `checked_at` | `bigint` (epoch ms), nullable | timestamp of the toggle-to-done event |
-| `client_idempotency_key` | `text` not null | dedupes retried offline-queue writes (see [TECH_STACK.md §5](TECH_STACK.md#5-offline-handling)) |
-| | unique (`habit_id`, `date`) | matches Room's unique index; an offline retry upserts onto the same row |
+| `check_in_id` | varchar, unique | |
+| `habit_id` | varchar | |
+| `challenge_id` | varchar | denormalized for query-by-day |
+| `day` | varchar `yyyy-MM-dd` | `date` on the wire |
+| `done` | boolean, default false | |
+| `checked_at` | number (epoch ms), nullable | timestamp of the toggle-to-done event |
+| `client_idempotency_key` | varchar | dedupes retried offline-queue writes (see [TECH_STACK.md §5](TECH_STACK.md#5-offline-handling)) |
+| `habit_day` | varchar, unique | `"<habit_id>|<day>"` — the stand-in for unique (`habit_id`, `date`); matches Room's unique index, so an offline retry upserts onto the same row. Hidden from the wire |
 
-Index: `(challenge_id, date)` — the `day-rollover`/`weekly-recap` query. An `after insert or update` trigger POSTs each write to the `notify` Edge Function, which decides whether it completed the day (→ push to the witness).
+`checkIn.upsert` is keyed on habit + day. On the not-done → done transition that completes the whole day it sends the `day_complete` push to the witness (`shared/shouldAnnounceDayComplete.js`), and it always sends a `sync` signal to the other member.
 
 ### `pairings`
 | Column | Type | Notes |
 |---|---|---|
-| `pairing_id` | `uuid` PK | |
-| `pair_code` | `text` not null | a fresh one-time invite code generated by `PairingRepository.createPendingPairing` for this specific pairing attempt — distinct from the initiator's permanent `users.pair_code`, which is informational (Profile display) only |
-| `from_user_id` | `uuid` not null, FK → `auth.users(id)` **on delete cascade** | who initiated |
-| `to_user_id` | `uuid` nullable, FK → `auth.users(id)` **on delete cascade** | filled once paired; either side deleting their account removes the pairing |
-| `status` | `text` not null, check in (`pending`,`paired`,`expired`) | |
-| `created_at` | `bigint` (epoch ms) not null | |
+| `pairing_id` | varchar, unique | |
+| `pair_code` | varchar | a fresh one-time invite code generated by `PairingRepository.createPendingPairing` for this specific pairing attempt — distinct from the initiator's permanent `users.pair_code`, which is informational (Profile display) only |
+| `from_user_id` | varchar | who initiated |
+| `to_user_id` | varchar, nullable | filled once paired; either side deleting their account removes the pairing |
+| `status` | varchar, one of `pending`,`paired`,`expired` | |
+| `created_at` | number (epoch ms) | |
 
-Indexes: `(pair_code, status)`, `(from_user_id, status)`, `(to_user_id, status)`.
+Any signed-in user can look up a *pending* pairing by code (`pairing.findPendingByCode`) — that's how a code is resolved. Only `pairing.markPaired` completes one: the row must be `pending` (409 otherwise) and the caller must be the `to_user_id` being set.
 
 ### `interactions`
 Cheer/nudge events.
 
 | Column | Type | Notes |
 |---|---|---|
-| `interaction_id` | `uuid` PK | |
-| `challenge_id` | `uuid` not null, FK → `challenges` **on delete cascade** | |
-| `from_user_id` | `uuid` not null, FK → `auth.users(id)` **on delete cascade** | witness (cheer/nudge) or challenger (implicit, via check-in) |
-| `type` | `text` not null, check in (`cheer`,`nudge`,`checkin_summary`) | `checkin_summary` is reserved but unused — nothing writes it yet (see note below) |
-| `date` | `date` not null | |
-| `message` | `text` not null, check non-blank and `length ≤ 140` | witness-typed free text, not preset/tone-resolved copy — see [TECH_STACK.md §12](TECH_STACK.md#12-cheer--nudge-messages). The `CHECK` is the server-authoritative copy of `InteractionRepository.MAX_MESSAGE_LENGTH` |
-| `created_at` | `bigint` (epoch ms) not null | |
+| `interaction_id` | varchar, unique | |
+| `challenge_id` | varchar | |
+| `from_user_id` | varchar | witness (cheer/nudge) or challenger (implicit, via check-in); always the caller |
+| `interaction_type` | varchar, one of `cheer`,`nudge`,`checkin_summary` | `type` on the wire. `checkin_summary` is reserved but unused — nothing writes it yet (see note below) |
+| `day` | varchar `yyyy-MM-dd` | `date` on the wire |
+| `message` | text, non-blank, ≤ 140 characters | witness-typed free text, not preset/tone-resolved copy — see [TECH_STACK.md §12](TECH_STACK.md#12-cheer--nudge-messages). `apiRules.js` holds the server-authoritative copy of `InteractionRepository.MAX_MESSAGE_LENGTH` |
+| `created_at` | number (epoch ms) | |
 
-Index: `(challenge_id, date)`. **Nudge is rate-limited to 1/day per challenge by a partial unique index** `(challenge_id, date) where type = 'nudge'` — a second nudge that day is a unique-constraint violation whatever client sent it; the app's own pre-check in `InteractionRepository` is only for immediate UX feedback. There is no longer a `cheerNudge` function: the witness's device inserts the row directly under RLS, and an `after insert` trigger hands it to the `notify` Edge Function for the push.
+**Nudge is rate-limited to 1/day per challenge by the `api` function**: `interaction.upsert` counts that challenge's nudges for the day and answers HTTP 409 `NUDGE_LIMIT` for a second one, whatever client sent it; the app's own pre-check in `InteractionRepository` is only for immediate UX feedback. Interactions are immutable — the same `interaction_id` again is treated as the client's own retry and ignored. A new cheer/nudge triggers the matching push to the challenger.
 
 The witness-detail "Log" (PRD §5.7) turned out **not** to need this table: it's built client-side by grouping the challenge's raw `check_ins` by date (a per-day done/total tally + a "perfect/partial/nothing" label), which isn't a scored/derived field in the sense §Notes-for-implementation means — no streak, grace, or perfect-day math, just a group-by over already-synced rows. `checkin_summary` was speculative scope from the original draft; leave it reserved rather than building anything for it unless a real need shows up.
 
 ### `recaps`
-Generated weekly by the `weekly-recap` Edge Function (pg_cron, Sunday 00:00 UTC), matching the shareable recap screen. Read-only for clients; mirrored into Room by `RemoteMirror` like everything else.
+Generated weekly by the `weekly_recap` job (Job Scheduling cron `weeklyrecap`, Sunday 00:00 Asia/Kolkata), matching the shareable recap screen. Read-only for clients; mirrored into Room by `RemoteMirror` like everything else.
 
 | Column | Type | Notes |
 |---|---|---|
-| `recap_id` | `uuid` PK default `gen_random_uuid()` | the one server-generated id |
-| `challenge_id` | `uuid` not null, FK → `challenges` **on delete cascade** | |
-| `week_start` | `date` not null | |
-| `week_end` | `date` not null | |
-| `check_ins_total` | `integer` not null | |
-| `check_ins_possible` | `integer` not null | `habits.count * 7` |
-| `perfect_days` | `integer` not null | |
-| `per_habit_summary` | `jsonb` not null | `[{habit_id, name, score, daily_cells}]` — mirrors the design's 7-cell grid; the client stores it as a raw JSON string |
-| `generated_at` | `bigint` (epoch ms) not null | |
-| | unique (`challenge_id`, `week_start`) | a re-run of the job for the same week replaces rather than duplicates |
+| `recap_id` | varchar, unique | minted by `weekly_recap` |
+| `challenge_id` | varchar | |
+| `week_start` | varchar `yyyy-MM-dd` | |
+| `week_end` | varchar `yyyy-MM-dd` | |
+| `check_ins_total` | number | |
+| `check_ins_possible` | number | `habits.count * 7` |
+| `perfect_days` | number | |
+| `per_habit_summary` | text (JSON) | `[{habit_id, name, score, daily_cells}]` — mirrors the design's 7-cell grid; the client stores it as a raw JSON string |
+| `generated_at` | number (epoch ms) | |
+| `challenge_week` | varchar, unique | `"<challenge_id>|<week_start>"` — the stand-in for unique (`challenge_id`, `week_start`): a re-run of the job for the same week replaces rather than duplicates. Hidden from the wire |
 
-An `after insert` trigger POSTs each new recap to `notify` (→ "Your weekly recap is ready").
+The "Your weekly recap is ready" push goes out only when the job creates a *new* recap, not when a re-run replaces one.
 
 ## Relationships at a glance
 
+There are no foreign keys; these are the relationships the `api` function maintains, and what `account.delete` does to each.
+
 ```
-auth.users 1──1 users (profile)               on delete cascade
-auth.users 1──* push_tokens                    on delete cascade
-auth.users 1──* challenges (as challenger)     on delete cascade
-auth.users 1──* challenges (as witness)        on delete set null
-challenges 1──* habits (max 5)                 on delete cascade
-habits     1──* check_ins (1 per day)          on delete cascade
-challenges 1──* interactions (cheer/nudge log) on delete cascade
-challenges 1──* recaps (weekly)                on delete cascade
-auth.users 1──* pairings (either side)         on delete cascade
+users      1──1 credentials                    deleted with the account
+users      1──* push_tokens                    deleted with the account
+users      1──* challenges (as challenger)     deleted with the account (and their children)
+users      1──* challenges (as witness)        witness_user_id set to null
+challenges 1──* habits (max 5)                 deleted with the challenge
+habits     1──* check_ins (1 per day)          deleted with the challenge
+challenges 1──* interactions (cheer/nudge log) deleted with the challenge; ones the user sent elsewhere also deleted
+challenges 1──* recaps (weekly)                deleted with the challenge
+users      1──* pairings (either side)         deleted with the account
 ```
 
-## Row-level security
+## Access rules
 
-All eight tables have RLS enabled. `is_challenge_member(challenge_id)` and `is_challenger(challenge_id)` are `security definer` helpers so the habit/check-in/interaction policies can consult `challenges` without recursing into its own policy. `auth.uid()` is the caller.
+No table is readable or writable by the App User role. The `api` function resolves the caller from the Catalyst session (`getCurrentUser().email_id` → `credentials.user_id`) and applies `shared/apiRules.js`:
 
-| Table | select | insert | update | delete |
-|---|---|---|---|---|
-| `users` | any signed-in user (display names) | own row | own row | — |
-| `push_tokens` | own rows | own rows | own rows | own rows |
-| `challenges` | challenger or witness | as challenger | challenger only; derived columns not grantable | — |
-| `habits` | challenge member | challenger of the challenge | challenger; derived columns not grantable | — |
-| `check_ins` | challenge member | challenger of the challenge | challenger of the challenge | — |
-| `pairings` | any signed-in user (needed to resolve a code) | as `from_user_id` | a `pending` row only, and only into `paired` with `to_user_id = auth.uid()` (`to_user_id`, `status` are the only updatable columns) — the client does this with a plain UPDATE, never an upsert, because an upsert is still checked against the insert policy | — |
-| `interactions` | challenge member | challenge member, as themselves | — | — |
-| `recaps` | challenge member | — (service role) | — | — |
+| Table | read | write |
+|---|---|---|
+| `users` | any signed-in user (`user.get` — display names) | own row (`user.upsert`) |
+| `credentials` | never | only the `auth` function |
+| `push_tokens` | never | own tokens (`pushToken.add` / `pushToken.remove`) |
+| `challenges` | challenger or witness | challenger only; derived columns dropped from the payload |
+| `habits` | challenge member | challenger of the challenge (≤ 5 per call); derived columns dropped |
+| `check_ins` | challenge member | challenger of the challenge |
+| `pairings` | a pending pairing by code (any signed-in user); own paired contacts | create as `from_user_id`; complete a `pending` one as its `to_user_id` |
+| `interactions` | challenge member | challenge member, as themselves; 1 nudge/day; ≤ 140 chars |
+| `recaps` | challenge member | — (`weekly_recap` only) |
 
-"Challenge member" scoping on habits/check-ins/interactions/recaps is what enforces the product rule that **a miss or incomplete day is only ever visible to the challenger and their one witness** (CLAUDE.md, PRD §4) — and because Supabase Realtime applies the same policies, it holds on the live change stream too. The `users` read-by-anyone policy is a known, accepted v1 trade-off: [OPEN_DECISIONS.md §2](OPEN_DECISIONS.md#2-profile-rows-are-readable-by-any-signed-in-user--decided-leave-as-is-for-v1).
+"Challenge member" scoping on habits/check-ins/interactions/recaps is what enforces the product rule that **a miss or incomplete day is only ever visible to the challenger and their one witness** (CLAUDE.md, PRD §4) — and because the `sync` push carries only a challenge id and every re-fetch goes through the same ops, it holds on the wire too. The `users` read-by-anyone rule is a known, accepted v1 trade-off carried over from Supabase: [OPEN_DECISIONS.md §2](OPEN_DECISIONS.md#2-profile-rows-are-readable-by-any-signed-in-user--decided-leave-as-is-for-v1).
+
+ZCQL has no bound parameters, so every value interpolated into a query goes through `shared/zcql.js`, which refuses (never escapes) anything outside a narrow pattern.
+
+### Account deletion
+
+`account.delete` (PRD §6.3, a Play policy requirement) does explicitly what the Postgres foreign keys used to: deletes the user's own challenges with their habits, check-ins, interactions and recaps; sets `witness_user_id` to null on challenges they witnessed (which keep running); deletes their pairings (either side), the interactions they sent, their push tokens, profile and credentials; and finally deletes the Catalyst end user. Affected challenge members get a `sync` signal.
 
 ## Notes for implementation
 
-- `habits.current_streak`, `habits.streak_broken_at`, `challenges.grace_days_used` and `challenges.perfect_days` are **written only by the `day-rollover` Edge Function** (service role), never computed client-side and pushed up — this keeps the scoring logic single-sourced, per [TECH_STACK.md §3](TECH_STACK.md#3-backend-supabase). This is enforced by the database, not convention: the `authenticated` role's `INSERT`/`UPDATE` grants on `challenges` and `habits` are column lists that leave those four columns out, so a client payload that includes them is rejected outright. (A column-level `REVOKE` does nothing while a table-level `GRANT` stands, which is why the migration revokes everything and then grants column lists.)
-- Because the client writes with an upsert (`INSERT … ON CONFLICT DO UPDATE SET <every payload column>`), the update grant on those two tables lists the same non-derived columns as the insert grant, and the client's write DTOs simply omit the derived columns. RLS still pins `challenger_user_id` to `auth.uid()`.
-- The rule set behind `day-rollover` exists twice on purpose — `supabase/functions/_shared/evaluateDayRollover.ts` (runs) and `app/.../domain/streak/StreakEngine.kt` (tested Kotlin reference) — and both test tables change together.
-- Local Room schema mirrors this shape for the subset relevant to the signed-in user (their own challenge's habits/check-ins/interactions/recaps, plus each witnessed challenge's read-only view). Room is a cache — Postgres is the source of truth — so it uses destructive migration.
-- Realtime is enabled (publication `supabase_realtime`) on `challenges`, `habits`, `check_ins`, `interactions` and `recaps`; `users`, `push_tokens` and `pairings` are fetched on demand, not streamed.
+- `habits.current_streak`, `habits.streak_broken_at`, `challenges.grace_days_used` and `challenges.perfect_days` are **written only by the `day_rollover` job**, never computed client-side and pushed up — this keeps the scoring logic single-sourced, per [TECH_STACK.md §3](TECH_STACK.md#3-backend-zoho-catalyst). This is enforced by the `api` function, not convention: `apiRules.js`'s `challengeWrite`/`habitWrite` return only the client-settable columns, so derived values in a payload are dropped. The client's write DTOs omit them anyway.
+- `day_rollover` evaluates **yesterday in Asia/Kolkata** (the project's time zone, `shared/dates.js`) — it used to be UTC on Supabase.
+- The rule set behind `day_rollover` exists twice on purpose — `catalyst/shared/evaluateDayRollover.js` (runs) and `app/.../domain/streak/StreakEngine.kt` (tested Kotlin reference) — and both test tables change together.
+- Local Room schema mirrors this shape for the subset relevant to the signed-in user (their own challenge's habits/check-ins/interactions/recaps, plus each witnessed challenge's read-only view). Room is a cache — the Data Store is the source of truth — so it uses destructive migration.
+- Nothing is streamed: every table is fetched by an `api` op, re-fetched on a `sync` push, an app foreground or a 60 s tick ([TECH_STACK.md §4](TECH_STACK.md#4-sync-model-challenger--witness-live-state)).
+- Adding a column means: add it in the console (both environments), in `apiRules.js` if clients may write it, in `rows.js` if it needs type conversion, and in the client's row DTO.

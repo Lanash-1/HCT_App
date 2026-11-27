@@ -4,64 +4,68 @@ import com.codigitech.belay.BuildConfig
 import com.codigitech.belay.core.backend.BackendHealth
 import com.codigitech.belay.core.backend.BackendHealthMonitor
 import com.codigitech.belay.core.backend.BackendProbe
+import com.codigitech.belay.data.remote.AuthEndpoint
+import com.codigitech.belay.data.remote.CATALYST_FUNCTIONS_URL
+import com.codigitech.belay.data.remote.CatalystApi
+import com.codigitech.belay.data.remote.CatalystSession
+import com.codigitech.belay.data.remote.OkHttpAuthEndpoint
+import com.codigitech.belay.data.remote.OkHttpCatalystApi
+import com.codigitech.belay.data.remote.PortalOAuthSession
 import dagger.Binds
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.auth.Auth
-import io.github.jan.supabase.createSupabaseClient
-import io.github.jan.supabase.functions.Functions
-import io.github.jan.supabase.postgrest.Postgrest
-import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.realtime.Realtime
-import io.ktor.client.engine.okhttp.OkHttp
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
-import kotlin.time.Duration.Companion.seconds
 import okhttp3.Interceptor
+import okhttp3.OkHttpClient
 import okhttp3.Response
 
 /**
- * The one Supabase client (docs/TECH_STACK.md §3). Every remote class gets this instance, which is
- * what lets a single OkHttp interceptor see every response the backend sends — including the 402
- * "over quota" and 540 "paused" answers that flip the app into its unavailable state.
+ * The one HTTP client for the backend (docs/TECH_STACK.md §3). Every call to the Catalyst `api` and
+ * `auth` functions goes through it, which is what lets a single OkHttp interceptor see every
+ * response the backend sends and flip the app into its unavailable state when the project can't
+ * serve it — including the session's token exchange and refresh at the project's Zoho Accounts
+ * portal (data/remote/CatalystSession.kt).
  */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class BackendModule {
   @Binds abstract fun bindBackendHealth(impl: BackendHealthMonitor): BackendHealth
 
-  @Binds abstract fun bindBackendProbe(impl: SupabaseBackendProbe): BackendProbe
+  @Binds abstract fun bindBackendProbe(impl: CatalystBackendProbe): BackendProbe
+
+  @Binds abstract fun bindCatalystApi(impl: OkHttpCatalystApi): CatalystApi
+
+  @Binds abstract fun bindAuthEndpoint(impl: OkHttpAuthEndpoint): AuthEndpoint
+
+  @Binds abstract fun bindCatalystSession(impl: PortalOAuthSession): CatalystSession
 
   companion object {
-    /** Keeps the client constructible on a checkout with no `supabase.properties`; every request then fails, visibly. */
-    private const val PLACEHOLDER_URL = "https://not-configured.supabase.co"
-    private const val PLACEHOLDER_KEY = "not-configured"
+    /** Keeps the client constructible on a checkout with no config; every request then fails, visibly. */
+    private const val PLACEHOLDER_URL = "https://not-configured.invalid/server"
+
+    @Provides
+    @Named(CATALYST_FUNCTIONS_URL)
+    fun provideFunctionsUrl(health: BackendHealth): String {
+      val url = BuildConfig.CATALYST_FUNCTIONS_URL
+      if (url.isBlank() || !BuildConfig.CATALYST_AUTH_CONFIGURED) health.markNotConfigured()
+      return url.ifBlank { PLACEHOLDER_URL }
+    }
 
     @Provides
     @Singleton
-    fun provideSupabaseClient(health: BackendHealth): SupabaseClient {
-      val url = BuildConfig.SUPABASE_URL
-      val key = BuildConfig.SUPABASE_ANON_KEY
-      if (url.isBlank() || key.isBlank()) health.markNotConfigured()
-      return createSupabaseClient(
-        supabaseUrl = url.ifBlank { PLACEHOLDER_URL },
-        supabaseKey = key.ifBlank { PLACEHOLDER_KEY },
-      ) {
-        httpEngine = OkHttp.create { addInterceptor(BackendHealthInterceptor(health)) }
-        // The free tier's auth service was measured answering the same login in 0.4 s one moment
-        // and 12 s the next; supabase-kt's 10 s default turned that jitter into failed logins.
+    fun provideOkHttpClient(health: BackendHealth): OkHttpClient =
+      OkHttpClient.Builder()
+        .addInterceptor(BackendHealthInterceptor(health))
+        // Catalyst's own limit for an Advanced I/O function is 30 s; waiting longer is pointless.
         // Check-ins keep their own, much tighter 3 s bound in CheckInRepositoryImpl.
-        requestTimeout = 30.seconds
-        install(Auth)
-        install(Postgrest)
-        install(Realtime)
-        install(Functions)
-      }
-    }
+        .callTimeout(30, TimeUnit.SECONDS)
+        .build()
   }
 }
 
@@ -75,12 +79,12 @@ class BackendHealthInterceptor(private val health: BackendHealth) : Interceptor 
 }
 
 /**
- * The cheapest request there is: a zero-row select. Its *status code* is the point — a 401 from
- * an unauthenticated probe is a perfectly good "the project is serving again", and the
- * interceptor above records it before the exception ever reaches [BackendHealth.retry].
+ * The cheapest request there is: the `api` function's `ping`, which needs no session. Its *status
+ * code* is the point — the interceptor above records it before any exception reaches
+ * [BackendHealth.retry].
  */
-class SupabaseBackendProbe @Inject constructor(private val client: Lazy<SupabaseClient>) : BackendProbe {
+class CatalystBackendProbe @Inject constructor(private val api: Lazy<CatalystApi>) : BackendProbe {
   override suspend fun probe() {
-    client.get().from("users").select { limit(1) }
+    api.get().call("ping")
   }
 }

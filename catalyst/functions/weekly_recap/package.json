@@ -1,0 +1,9 @@
+{
+	"name": "weekly_recap",
+	"version": "1.0.0",
+	"main": "index.js",
+	"author": "lanash.d@zohomail.in",
+	"dependencies": {
+		"zcatalyst-sdk-node": "3.4.0"
+	}
+}

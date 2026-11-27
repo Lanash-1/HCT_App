@@ -4,12 +4,12 @@ on:
   push:
     branches: [main, development]
     paths:
-      - "supabase/**"
+      - "catalyst/**"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     branches: [main, development]
     paths:
-      - "supabase/**"
+      - "catalyst/**"
       - ".github/workflows/backend-ci.yml"
 
 jobs:
@@ -17,17 +17,20 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: supabase/functions
+        working-directory: catalyst
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Deno
-        uses: denoland/setup-deno@v2
+      - name: Set up Node
+        uses: actions/setup-node@v4
         with:
-          deno-version: v2.x
+          # Matches the functions' Catalyst runtime (catalyst-config.json "stack": "node20").
+          node-version: 20
 
-      - name: Unit tests (pure logic in _shared/)
-        run: deno task test
+      - name: Unit tests (pure logic in shared/)
+        run: npm test
 
-      - name: Type-check Edge Functions
-        run: deno task check
+      - name: Every function loads with the shared code copied in
+        run: |
+          npm run sync
+          for fn in functions/*/; do (cd "$fn" && npm install --no-audit --no-fund --silent && node -e "require('./index.js')"); done

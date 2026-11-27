@@ -6,15 +6,31 @@ import android.app.NotificationManager
 import com.codigitech.belay.data.notification.HabitReminderReceiver
 import com.codigitech.belay.data.notification.PushChannels
 import com.codigitech.belay.data.notification.ReminderNotificationCopy
+import com.codigitech.belay.data.remote.SyncSignal
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.HiltAndroidApp
 import io.sentry.android.core.SentryAndroid
+import javax.inject.Inject
 
 @HiltAndroidApp
 class BelayApplication : Application() {
+
+  @Inject lateinit var syncSignal: SyncSignal
+
   override fun onCreate() {
     super.onCreate()
+    // Coming back to the app is a moment the other member may have changed something while no push
+    // got through — re-fetch (the Realtime replacement, data/remote/CatalystLiveQuery.kt).
+    ProcessLifecycleOwner.get().lifecycle.addObserver(
+      object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = syncSignal.request()
+      }
+    )
+
     // Crash reporting (docs/TECH_STACK.md §6a). Started by hand rather than by Sentry's manifest
-    // auto-init so the DSN can come from the flavor's gitignored supabase.properties — and so a
+    // auto-init so the DSN can come from the flavor's gitignored catalyst.properties — and so a
     // checkout without one simply runs unreported instead of failing at start-up.
     if (BuildConfig.SENTRY_DSN.isNotBlank()) {
       SentryAndroid.init(this) { options ->

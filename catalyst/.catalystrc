@@ -1,0 +1,30 @@
+{
+  "defaults": {
+    "project": 1,
+    "env": 1
+  },
+  "actives": {
+    "project": 1,
+    "env": 1
+  },
+  "projects": [
+    {
+      "idx": 1,
+      "id": "52818000000146001",
+      "name": "Belay",
+      "domain": {
+        "id": "50048196251",
+        "name": "belay-60079565648.development"
+      },
+      "timezone": "Asia/Kolkata",
+      "env": [
+        {
+          "idx": 1,
+          "id": "60079565648",
+          "name": "Development",
+          "type": 3
+        }
+      ]
+    }
+  ]
+}

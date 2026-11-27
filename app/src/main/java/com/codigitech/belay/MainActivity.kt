@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
         onDispose {}
       }
 
-      // Supabase answering 402 (over quota) or 540 (paused) means every screen would fail, so the
+      // The backend answering 402 (over quota) or 540 (paused) means every screen would fail, so the
       // whole nav graph is replaced by one honest screen rather than each tab erroring in its own
       // way (docs/TECH_STACK.md "Free-tier limits"). Coming back is a cold start: the Auth entry
       // re-routes a still-signed-in user straight through.

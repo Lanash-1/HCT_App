@@ -1,19 +1,19 @@
 package com.codigitech.belay.data.repository
 
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import java.io.IOException
+import java.net.SocketTimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Seen live on the free tier: an auth call that took 12 s surfaced Ktor's
+ * Seen live on the Supabase free tier: an auth call that took 12 s surfaced the HTTP client's
  * "Request timeout has expired [url=…, request_timeout=10000 ms]" verbatim in the login form.
  */
 class AuthFailureMessageTest {
 
   @Test
-  fun `a timeout is explained as a connection problem, not as a Ktor internals dump`() {
-    val message = authFailureMessage(HttpRequestTimeoutException("https://x.supabase.co/auth/v1/token", 10_000L), fallback = "Log in failed")
+  fun `a timeout is explained as a connection problem, not as an HTTP client internals dump`() {
+    val message = authFailureMessage(SocketTimeoutException("timeout after 30000ms to belay.catalystserverless.in"), fallback = "Log in failed")
 
     assertEquals(AuthFailureMessages.UNREACHABLE, message)
   }

@@ -352,7 +352,7 @@ class RemoteMirrorTest {
 
   @Test
   fun `weekly recaps are mirrored, so the Recap tab has something to show`() = runTest {
-    // Recaps are written only by the weekly-recap Edge Function; before this nothing ever put one
+    // Recaps are written only by the weekly_recap job; before this nothing ever put one
     // on a device, so the Recap tab could only ever show its empty state.
     val recapDao = FakeRecapDao()
     val recap = RecapEntity("r1", "c1", 20_000L, 20_006L, 18, 21, 4, "[]", 1_700_000_000_000L)

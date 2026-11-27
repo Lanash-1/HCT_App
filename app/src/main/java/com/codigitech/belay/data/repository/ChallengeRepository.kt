@@ -64,7 +64,7 @@ interface ChallengeRepository {
   /**
    * Mirrors this challenge's remote challenge/habit rows into Room for as long as this is
    * collected — the only path by which server-computed fields (grace/perfect-days, streaks,
-   * streak_broken_at) written by the day-rollover Edge Function reach the device (PRD §6.2).
+   * streak_broken_at) written by the day_rollover job reach the device (PRD §6.2).
    * Never returns; cancel the caller's scope to stop.
    */
   suspend fun syncRemoteUpdates(challengeId: String)

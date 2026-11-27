@@ -27,7 +27,7 @@ internal inline fun <T> ErrorReporter.bestEffort(block: () -> T): Result<T> = ru
 
 /**
  * Sentry (docs/TECH_STACK.md §6a). Every call is a no-op until `SentryAndroid.init` has run in
- * `BelayApplication`, which only happens when the flavor's `supabase.properties` has a DSN — so a
+ * `BelayApplication`, which only happens when the flavor's `catalyst.properties` has a DSN — so a
  * fresh checkout without one still works, it just reports nowhere.
  */
 class SentryErrorReporter @Inject constructor() : ErrorReporter {

@@ -5,6 +5,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.codigitech.belay.MainActivity
 import com.codigitech.belay.R
+import com.codigitech.belay.data.remote.SyncSignal
 import com.codigitech.belay.data.repository.AuthRepository
 import com.codigitech.belay.data.repository.PushTokenRepository
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -17,11 +18,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Receives FCM pushes — the tray fallback for when the app isn't open to pick state up over a
- * Realtime subscription (docs/TECH_STACK.md §4).
+ * Receives FCM pushes (docs/TECH_STACK.md §4). Two kinds arrive:
+ *  * `sync` — data-only, sent by the Catalyst `api` function to the other member of a challenge
+ *    after a write. It stands in for a realtime subscription, which Catalyst doesn't offer: it only raises [SyncSignal], and
+ *    the open live queries re-fetch. Nothing is shown.
+ *  * everything else (day_complete, cheer, nudge, recap_ready) — a tray notification, which also
+ *    raises [SyncSignal] since it means something changed.
  *
- * Nothing here writes app state: the push is only an alert. The real data is read from Supabase
- * when the user opens the app, so a dropped or duplicated push can't corrupt anything.
+ * Nothing here writes app state: the real data is always re-read from the backend, so a dropped or
+ * duplicated push can't corrupt anything.
  */
 @AndroidEntryPoint
 class BelayMessagingService : FirebaseMessagingService() {
@@ -29,6 +34,8 @@ class BelayMessagingService : FirebaseMessagingService() {
   @Inject lateinit var pushTokenRepository: PushTokenRepository
 
   @Inject lateinit var authRepository: AuthRepository
+
+  @Inject lateinit var syncSignal: SyncSignal
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -39,6 +46,9 @@ class BelayMessagingService : FirebaseMessagingService() {
   }
 
   override fun onMessageReceived(message: RemoteMessage) {
+    syncSignal.request()
+    if (message.data["type"] == SYNC_TYPE) return
+
     // Channel comes from the payload's own type rather than the sender-specified channel id, so
     // an unrecognised type from a newer backend is dropped instead of vanishing into a channel
     // this app never created.
@@ -74,5 +84,10 @@ class BelayMessagingService : FirebaseMessagingService() {
     // Keyed by channel so a second cheer replaces the first rather than stacking four
     // near-identical rows in the tray.
     NotificationManagerCompat.from(this).notify(channel.id.hashCode(), built)
+  }
+
+  private companion object {
+    /** catalyst/shared/syncSignal.js — the data-only "re-fetch" push. */
+    const val SYNC_TYPE = "sync"
   }
 }

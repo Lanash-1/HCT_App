@@ -1,0 +1,6 @@
+# Template only. Copy to app/src/dev/catalyst.properties (gitignored) — see docs/CATALYST_SETUP.md.
+# Base URL of the Catalyst project's Advanced I/O functions, without a trailing slash
+# (Serverless > Functions > auth/api shows it; it is the app domain + /server).
+CATALYST_FUNCTIONS_URL=https://belay-60079565648.development.catalystserverless.in/server
+# Optional - leave blank to run without crash reporting.
+SENTRY_DSN=
